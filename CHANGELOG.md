@@ -9,16 +9,74 @@ contract calls newest, so the two cannot silently drift apart.
 
 Releases up to and including 0.4.6 predate this file — see the [GitHub releases](https://github.com/psam-717/psamvault-mcp/releases).
 
-## 0.5.6 — unreleased
+## 0.5.6 — 2026-12-24
 
-Not published. The package version stays 0.5.5 until release. This heading is here because
-`mcp_server/compatibility.json` records 0.5.6 as the newest contract entry (14 tools, adding
-`generate_and_store_password`) and `scripts/docs-sync-check.py` requires this file's newest section
-to be that version. 0.5.6 is the next MCP patch placeholder, not a psamvault-cli version, and not a
-release that has been uploaded. The line items live in
-[`CHANGELOG.unreleased.md`](CHANGELOG.unreleased.md) and are rolled into this section at release
-time. The skill floor in the contract stays 1.9.1 until the private `psamvault-mcp` skill documents
-the new tool.
+### Upgrade notes
+
+Read this before upgrading a machine whose agents already use psamvault. This release stops some calls
+that 0.5.5 allowed.
+
+- **`use_credential` sends an API key only to hosts it can tie to that key.** It knows the hosts of
+  GitHub, OpenRouter, Render and Tavily, and reads a hostname written in the key's name or service. Any
+  other key, for example one stored with the service `OpenAI`, is refused until a human allows its host:
+
+  ```bash
+  psamvault policy allow-host openai-prod api.openai.com    # needs psamvault 0.8.0 or later
+  ```
+
+  This can be done before the upgrade. 0.5.5 ignores the setting.
+- **A site password goes only to that site and its subdomains**, unless a human allows another host the
+  same way. Redirects follow the same rule.
+- **`run_with_credential` checks every `http(s)` URL in the command against the same hosts.** Commands
+  with no URL, such as `twine upload dist/*`, are not affected.
+- **`run_with_credential` refuses psamvault commands that print a secret**, and no longer passes
+  `PSAMVAULT_PEPPER` or the desktop session bus to the command. `extra_env` can pass either on purpose.
+- **Nothing is blocked by `mcp_use` yet.** With no setting it records each use and allows it.
+
+### Added
+
+- feat(policy): tools that decrypt a secret read `mcp_use` in `~/.psamvault/policy.json` before the VEK is read and before the destination check. `audit` (the default when the key is absent, and the fallback for a broken or invalid file) records the use and allows it, and does not ask. `enforce` refuses a tool that is not in `allow_tools`, and asks in chat only when `ask_each_time` is true; a no or a missing answer refuses the use. `off` records the use and does not consult the list. A refusal starts with STOP and names `psamvault policy allow-tool` for a human. One audit row is written to `audit.jsonl` before decryption. `get_version` reports the mode and, when the key is absent, the notice that a future release will default to enforce. Discovery tools are not gated.
+- feat(tools): `generate_and_store_password` creates a new site password and stores it. The password is generated with `secrets`, with at least one character from each enabled class, then shuffled with `secrets.SystemRandom`. Length defaults to 20 (the CLI `generate` default). The valid range is 8 to 128, and the floor is the higher of 8 and the number of enabled classes. Symbols are the CLI safe set `!@^*()-_=+[]{}:,.` from psamvault-cli pull 109. The CLI's `--all-symbols` option is not offered. The value is encrypted locally and sent only as ciphertext. The result is `site`, `length`, `classes`, and `created`. The password is not in the result, the logs, the error text, or the audit row. An existing site, including a 409, is refused and nothing is overwritten; the human runs `psamvault update`. The tool is not gated by `mcp_use`. It does write one `allow` audit row before the password exists.
+
+### Fixed
+
+- fix(cmd): `run_with_credential` always starts the child with `PSAMVAULT_AGENT=1`, after `extra_env` and after the credential assignment, so neither can clear it (including `0`, an empty string, or naming that variable as `env_var_name`). Without the marker the CLI classified the child as `uncertain` and the default `human-only` reveal mode allowed the reveal, so `pv get <other>` could print another secret. The scrubber only removes the credential this call injected.
+- fix(cmd): `run_with_credential` refuses the real secret-revealing spellings before the process starts: `get` / `vault get`, `ak-get` / `ak get`, `note-get` / `note get`, `export` (encrypted and `--plaintext`), `dashboard`, `generate` / `vault generate`, `generate-codes` / `recovery generate-codes`, `backup create`, `backup rotate`, `list` / `vault list`, and `search` / `vault search`, as `psamvault` or `pv` (quoted name, `.exe`, path, global flags, `env` prefixes, `bash`/`sh -c`, `cmd /c`, `powershell -Command`/`-c`, `python -m main`), plus `cat` or `type` of a `.psamvault` path. The list is a convenience, not the boundary. `show`, `ak-show`, `vault-get`, `credential-get`, and `entry-get` are not commands and are no longer named. `site-list`, `ak-list`, `note-list`, `ak list`, and `note list` stay allowed.
+- fix(policy): the audit `ask` field is true only when an elicitation request was sent. A client that cannot show a form, and a server with no session to send on, still deny as `ask-unanswered` and record `ask` false. A prompt that was sent and then declined, cancelled, timed out, or answered with an empty form stays `ask` true.
+- fix(policy): a policy file that cannot be read as UTF-8 is implicit `audit`, with a warning and the absent-key notice on `get_version`. The tool result and the audit row use that same mode. The file is not treated as `enforce`.
+- fix(tools): after `mcp_use` allows a call, a locked or unreachable keyring returns the `✗` unlock message instead of saying the user is not logged in. A refusal is still returned before the keyring is read.
+- fix(audit): a failure to `chmod` the audit directory does not drop the row. The file is still mode `0600` when that `chmod` succeeds, and a write failure still does not fail the tool.
+- fix(credentials): `use_credential` sends a site password only to that site's registrable domain and its subdomains, and an API key only to its service hosts or to a host a human listed under `entries.<name>.allow_hosts` in `~/.psamvault/policy.json`. Any other host is refused, including a redirect that leaves an allowed host, and an API key with no known service host stays refused until a human allows one. Loopback and private targets stay blocked, and `allow_hosts` cannot override that block. There is no MCP parameter that grants a host.
+- fix(credentials): response bodies and headers from `use_credential`, and stdout and stderr from `run_with_credential`, are scrubbed of the secret in its raw form, reversed text, 8-character prefix, and common encodings (base64 and urlsafe base64, with and without padding, URL-encoding, hex, and the basic-auth user:pass blob). Scrubbing is defence in depth. The host check is the boundary. Every http(s) URL written in a command is checked the same way; a command with no URL is not host-checked.
+- fix(session): `--version`, `--help`, and the upgrade smoke import no longer crash when the OS keyring is missing. `load_config()` ran at import, before the flags were read, and called `keyring.get_password`. A keyring-less Linux host raised `NoKeyringError`, and `compat --apply` treated that as a failed upgrade and rolled a good install back. Flags and the smoke import no longer touch the keychain. The server still starts. Vault tools return `✗ <what failed> — <what to do next>` when the keyring is missing or locked, and the existing login message when the keyring works but there is no session. A `PSAMVAULT_PEPPER` line left in `config.env` stays there when the keyring cannot store it. There is no plaintext fallback.
+- fix(session): on Linux, adopt the per-user session bus when the MCP host omits `DBUS_SESSION_BUS_ADDRESS`. jeepney 0.9 reads only that variable, and the Python and TypeScript MCP SDKs do not pass it, so the documented `env: {PYTHONPATH: ""}` hid a working Secret Service. The server sets `DBUS_SESSION_BUS_ADDRESS` from `/run/user/<uid>/bus` when that path is a socket owned by this user, and sets `XDG_RUNTIME_DIR` when the directory exists and the variable is unset. An explicit value is never replaced. A regular file or another user's socket is not a bus. No other keyring backend is added.
+- fix(session): a locked or uninitialised Secret Service does not block startup. `keyring.get_password` calls `Unlock` on a locked default collection and `CreateCollection` when the `default` alias is missing, and both open a GUI prompt and wait. Startup now reads the alias and the lock state and does not make those calls, so `initialize` is answered. Vault tools return the `✗` message. The next tool call looks again, so unlocking takes effect without restarting the host. The probe runs on a worker thread and does not block the stdio loop.
+- fix(cmd): `run_with_credential` does not inherit the session bus. Adopting `DBUS_SESSION_BUS_ADDRESS` and `XDG_RUNTIME_DIR` into `os.environ` copied them into every child, so a command could open the login keyring (`secret-tool`, or GDBus via `$XDG_RUNTIME_DIR/bus`). Those variables, plus `GNOME_KEYRING_CONTROL` and `DBUS_STARTER_ADDRESS`, are removed from the child. The address is then set to `disabled:` so an unset value cannot autolaunch a bus when `DISPLAY` is set. `DISPLAY` stays. `extra_env` is applied after that and is how a command is given the bus on purpose.
+- fix(cmd): `run_with_credential` does not inherit `PSAMVAULT_PEPPER`. `load_config` copies the pepper into this process's environment, and the child environment is a copy of that, so the pepper reached every command. Secret-shaped `PSAMVAULT_*` names (pepper, vek, token, secret, password, session, kdf) are removed. `extra_env` can pass one back on purpose. Session tokens are not put in the environment; they stay in the keyring.
+- fix(compat): a missing Hermes usage skill is not drift. `doctor` and `compat --check` exited 1 on a fresh public install and told the user to run `--sync-skill`, which then failed because it looks for a private skill checkout. Absence is optional and exits 0 when nothing else is wrong. A skill file that is present but unversioned, or below the floor, is still drift. `--sync-skill` with no checkout returns `✗ no local skill checkout — …` and points at the public docs in this repository.
+
+### Tests
+
+- test(cmd): the `run_with_credential` child sees `PSAMVAULT_AGENT=1` when `extra_env` passes `0`, `""`, `false`, `no`, `off`, or `true`, and when the credential is injected under that name. Every refused spelling above is covered on POSIX and Windows quoting, and `twine upload dist/*`, `gh pr list`, and `git commit -m "psamvault get docs"` are not refused. `$(echo pv) get x` passes the string check and the child still sees the marker. The tests use a fake `pv` and a throwaway value, not a vault.
+- test(policy): a missing session records `ask` false for `ask-unanswered`; a sent timeout, cancel, or decline records `ask` true; a stdio client with no elicitation capability receives no `elicitation/create` and records `ask` false; a yes over stdio allows the call and stops at the missing-session login sentence.
+- test(policy): a UTF-16 policy file agrees with `get_version` and the audit row on `audit`; a valid UTF-8 `enforce` file still denies before the VEK is read and before the keyring is read; a locked keyring on all six gated tools, including the dispatcher, returns the unlock message and does not call `get_vek`; a directory `chmod` error still appends one compact row at mode `0600`.
+- test(policy): an unlisted tool under `enforce` is refused before the VEK is read; `audit` and `off` allow and write one row; elicitation yes keeps the allow, no is `ask-declined`, and a missing answer is `ask-unanswered`; the audit row is compact JSON, mode 0600, and rotates at 1,000,000 bytes.
+- test(credentials): a site password to a foreign host is refused and to its own site and a subdomain is allowed; an API key to a service host is allowed and to a foreign host is refused; a redirect to a foreign host or to loopback is not followed with the secret attached; an echoed secret is scrubbed in raw, base64, urlsafe, URL-encoded, hex, and basic-auth forms; `run_with_credential` redacts base64 and reversed text.
+- test(session): the Secret Service chainer check does not use the machine's keyring. The negative assertion called `keyring.get_keyring()`, which is Secret Service on a desktop and the null backend only when `PYTHON_KEYRING_BACKEND` is set. The test builds its own null backend. The suite also pins that backend in `conftest`, because `_prompt_risk` asks `get_keyring()` and would otherwise open the desktop keyring.
+- test(tools): `generate_and_store_password` is covered with fakes and a mocked API, never a real vault. Success decrypts the posted ciphertext and asserts that value is absent from the result and the audit row. An existing entry is refused with no POST, and a 409 is refused with no PUT. Class guarantees hold over many samples. Length bounds, every class off, the safe symbol set, and invalid site names are refused. An audit row is written. `mcp_use` `enforce` does not gate the tool.
+
+### Docs
+
+- docs(cmd): the credential-injection guide, the tool reference, configuration, the usage skill, and the agent pages name the real commands `run_with_credential` refuses, say `PSAMVAULT_AGENT` is forced on the child, and say the blocklist is a convenience rather than the boundary. They no longer list `show`, `ak-show`, `vault-get`, `credential-get`, or `entry-get`.
+- docs(usage): the usage skill no longer tells agents to start `psamvault-mcp --http --port 8433`. Those flags do not exist. Stdio is the only transport: the host starts the server, and `--http`, `--port`, and `--host` are not flags. A bare `psamvault-mcp` in a terminal waits on stdin; use `--version` or `--help` for a smoke test.
+- docs(install): the install skill no longer tells non-stdio clients to run `psamvault-mcp --http --port 8433`. That block now says stdio is the only transport, those flags do not exist, and a client that cannot spawn `psamvault-mcp` and speak MCP on stdin/stdout cannot connect.
+- docs(policy): configuration and the tool reference say the audit `ask` field records whether the form request was sent. It is not the earlier "should a prompt be attempted" flag.
+- docs(policy): configuration, the tool reference, the MCP-use guide, and the install troubleshooting page say when an unreadable policy file is `audit` and when a locked keyring is the unlock message rather than a missing login.
+- docs(policy): the tool reference, configuration, features, the usage skill, and a guide say when `audit`, `enforce`, and `off` apply, when the server asks, and that a STOP refusal names the human command. The usage skill no longer says there is never a consent dialog.
+- docs(credentials): the tool text, the credential-injection guide, configuration, and the agent pages say which hosts `use_credential` and `run_with_credential` will use, how a human allows another host in `policy.json`, and that scrubbing is not the boundary.
+- docs(install): install Chromium with the pipx venv's Python. `pipx install` does not put `playwright` on PATH, and the documented `~/.local/pipx/venvs` path is not where current pipx keeps venvs. The command asks `pipx environment --value PIPX_LOCAL_VENVS` and runs `python -m playwright install chromium`.
+- docs(config): per-platform keyring environment, and the public docs no longer link the private skill repo. Linux host config must pass the session bus when `/run/user/<uid>/bus` is not visible; macOS and Windows need `PYTHONPATH=""` only. Headless use does not go through `PSAMVAULT_VEK` or `PSAMVAULT_TOKEN`. A missing Hermes skill is documented as optional.
+- docs(tools): the tool reference, README, agent pages, configuration, the MCP-use guide, and the usage skill describe `generate_and_store_password`. The registered surface is 14 tools. The page names the safe symbol set, says it must match `psamvault generate`, says an existing site is refused with `psamvault update`, and says the tool is not gated by `mcp_use` but does write an audit row that does not contain the password.
 
 ## 0.5.5 — 2026-10-11
 
