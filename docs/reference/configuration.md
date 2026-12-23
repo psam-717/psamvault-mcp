@@ -381,12 +381,12 @@ The server and its usage skill are a **pinned pair**, and the pairing ships *ins
 | `notes` | A one-line summary of the release. |
 | `tools` | The release's tool **fingerprint** — the sorted list of tool names. |
 
-The newest entry in the contract is **0.5.6** (skill floor 1.9.1, **not** breaking). That version is an
-unpublished placeholder: the package version stays 0.5.5 until release, and 0.5.6 is not a
-psamvault-cli version. It adds `generate_and_store_password`, so the fingerprint is 14 tools. The
-skill floor is intentionally still 1.9.1. The public usage skill in this repository moves to 1.11.0
-with the new tool. The private skill in `psam-717/private-skills` is not updated here; raise the
-floor to that skill's version when it documents the tool. Older entries are kept, so an
+The newest entry in the contract is **0.5.6** (skill floor 1.9.1, **breaking**). No tool was removed or
+renamed, but some calls that 0.5.5 allowed are now refused: an API key goes only to hosts tied to that
+key, and a site password only to its own site, until a human allows another host with
+`psamvault policy allow-host`. It adds `generate_and_store_password`, so the fingerprint is 14 tools. The
+skill floor is still 1.9.1, because the private skill does not document the new tool yet; the public
+usage skill in this repository is 1.11.0. Older entries are kept, so an
 install can be told what it is missing without reaching the network. The contract's own schema, skill repo/path, and
 `installed_path` (`skills/psam-custom/psamvault-mcp/SKILL.md` under `HERMES_HOME`) head the file.
 
