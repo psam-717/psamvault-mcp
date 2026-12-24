@@ -134,6 +134,20 @@ def load_policy(path: Path | None = None) -> LoadedPolicy:
     return loaded
 
 
+def _ascii_host(host: str) -> str:
+    """``host`` in the form that is sent. Raises when it has none.
+
+    A name with non-ASCII characters is read by httpx, which sends the request, so
+    the host that is checked is the host that is contacted: ``127。0。0。1`` is
+    127.0.0.1, and ``straße.de`` is not ``strasse.de``.
+    """
+    if ":" in host:
+        return host
+    if host.isascii():
+        return host.encode("idna").decode("ascii")
+    return httpx.URL(f"https://{host}/").raw_host.decode("ascii").strip(".").lower()
+
+
 def extract_host(value: str) -> str | None:
     """Hostname from a URL, a host, or ``host:port``. None when it is not one."""
     text = (value or "").strip()
@@ -154,8 +168,8 @@ def extract_host(value: str) -> str | None:
         return None
     host = host.strip(".").lower()
     try:
-        host = host.encode("idna").decode("ascii")
-    except UnicodeError:
+        host = _ascii_host(host)
+    except (UnicodeError, httpx.InvalidURL):
         return None
     if _is_ip(host) or _is_dns_host(host):
         return host
@@ -307,20 +321,13 @@ def _roots(hosts: list[str]) -> str:
 
 
 def destination(url: str) -> str | None:
-    """The host an http(s) ``url`` names, normalised. None when it has no usable one.
-
-    A name with non-ASCII characters is read by httpx, which sends the request, so
-    the host that is checked is the host that is contacted: ``127。0。0。1`` is
-    127.0.0.1, and ``straße.de`` is not ``strasse.de``.
-    """
+    """The host an http(s) ``url`` names, normalised. None when it has no usable one."""
     try:
         parsed = urlparse(url)
         host = (parsed.hostname or "").strip(".").lower()
         if parsed.scheme not in ("http", "https") or not host:
             return None
-        if not host.isascii():
-            return httpx.URL(url).raw_host.decode("ascii").strip(".").lower() or None
-        return host.encode("idna").decode("ascii") if ":" not in host else host
+        return _ascii_host(host) or None
     except (UnicodeError, ValueError, httpx.InvalidURL):
         return None
 
