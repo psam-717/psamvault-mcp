@@ -209,3 +209,16 @@ async def test_kill_falls_back_to_the_pid_when_the_group_is_ours(monkeypatch):
 
     assert "killpg" not in calls, "signalled our own process group"
     assert calls.get("kill") == (4242, signal.SIGKILL)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="starts from the other platforms")
+def test_windows_has_one_spelling_of_a_variable(monkeypatch):
+    from mcp_server import cmd_runner
+
+    env = {"Path": "a", "psamvault_agent": "0"}
+    cmd_runner._set(env, "PATH", "b")
+    assert env == {"Path": "a", "psamvault_agent": "0", "PATH": "b"}  # they differ outside Windows
+    monkeypatch.setattr(cmd_runner.os, "name", "nt")
+    cmd_runner._set(env, "PATH", "c")
+    cmd_runner._set(env, "PSAMVAULT_AGENT", "1")
+    assert env == {"PATH": "c", "PSAMVAULT_AGENT": "1"}

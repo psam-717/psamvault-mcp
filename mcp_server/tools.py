@@ -1131,7 +1131,7 @@ async def run_with_credential(
         binding = _binding_kwargs(site_name, encrypted_entry, decrypted, entry_type)
         refuse_unlisted = egress.refuses_unlisted_hosts()
         warnings: list[str] = []
-        _url_re = re.compile(r"https?://[^\s\"'<>|;&$`!(){}]+")
+        _url_re = re.compile(r"(?i)https?://[^\s\"'<>|;&$`!(){}]+")
         # A word that uses an extra_env variable is read with its value, because
         # that is what the program receives.
         _plain_env = {str(k): str(v) for k, v in (extra_env or {}).items()}
@@ -1168,7 +1168,9 @@ async def run_with_credential(
                     ),
                 }
 
-        for _found in destinations.bare_destinations(parsed, _plain_env):
+        for _found in destinations.bare_destinations(
+            parsed, _plain_env, through_shell=not parsed.plain
+        ):
             if _found.url is None or egress.destination(_found.url) is None:
                 _dest = limits.unknown_host(_found.program, _found.shown)
             else:

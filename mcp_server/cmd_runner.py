@@ -346,11 +346,13 @@ def _find_program(name: str, env: dict[str, str], workdir: Optional[str]) -> str
     base = os.path.abspath(workdir) if workdir else os.getcwd()
     if os.path.dirname(name):
         return shutil.which(os.path.join(base, name))
-    search = env.get("PATH") or os.defpath
+    search = command_line.lookup(env, "PATH")
+    folders = (os.defpath if search is None else search).split(os.pathsep)
     if os.name == "nt":
         # cmd.exe looks in the current folder first.
-        search = base + os.pathsep + search
-    return shutil.which(name, path=search)
+        folders.insert(0, base)
+    # A relative folder, or an empty one, is read from where the program will run.
+    return shutil.which(name, path=os.pathsep.join(os.path.join(base, folder) for folder in folders))
 
 
 async def run_command_with_credential(
@@ -457,7 +459,7 @@ async def run_command_with_credential(
     # env_var_name is PSAMVAULT_AGENT. Set it last, on the dict the child
     # actually receives. The CLI treats a truthy value as an agent and the
     # default human-only policy then refuses the reveal.
-    env[_AGENT_ENV] = "1"
+    _set(env, _AGENT_ENV, "1")
 
     variables = {str(key): str(value) for key, value in (extra_env or {}).items()}
     if inject_as == "env":
@@ -472,8 +474,9 @@ async def run_command_with_credential(
         blocked = _are_tokens_blocked(plan.argv, posix=True)
         if blocked:
             return _failed(blocked)
-        env.update(plan.assignments)
-        env[_AGENT_ENV] = "1"
+        for name, value in plan.assignments.items():
+            _set(env, name, value)
+        _set(env, _AGENT_ENV, "1")
         # After the assignments: ``PATH=... prog`` is looked up on the new PATH.
         executable = _find_program(plan.argv[0], env, workdir)
         if executable is None:
@@ -504,10 +507,8 @@ async def run_command_with_credential(
         for words in parsed.segments:
             # A variable the call sets is read as the shell will read it. The rest
             # (a glob, a substitution, an inner ``sh -c``) is what PSAMVAULT_AGENT covers.
-            written = []
-            for word in words:
-                value = word.value(env)
-                written.append(word.raw if value is None else value)
+            words = command_line.split_variables(words, env)
+            written = [command_line.spelled(word, env) for word in words]
             blocked = _are_tokens_blocked(written, posix=parsed.posix)
             if blocked:
                 return _failed(blocked)
@@ -565,6 +566,14 @@ def _failed(reason: str) -> dict:
 def _home(env: dict[str, str]) -> str:
     """The home directory ``~`` means to the child."""
     return env.get("USERPROFILE" if os.name == "nt" else "HOME") or os.path.expanduser("~")
+
+
+def _set(env: dict[str, str], name: str, value: str) -> None:
+    """Set one variable. On Windows ``Path`` and ``PATH`` are the same one, so the other spelling goes."""
+    if os.name == "nt":
+        for other in [key for key in env if key.upper() == name.upper()]:
+            del env[other]
+    env[name] = value
 
 
 def _run_blocking(

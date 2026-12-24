@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass, replace
 from typing import Mapping
 
-from mcp_server.command_line import Parsed, Word, _skip_assignments, is_assignment, program_name
+from mcp_server.command_line import Parsed, Word, program_name, real_program, spelled, split_variables
 
 _HAS_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 _HTTP = re.compile(r"^https?://", re.I)
@@ -40,7 +40,7 @@ proxy-pinnedpubkey proxy-service-name proxy-tls13-ciphers proxy-tlsauthtype prox
 proxy-tlsuser proxy-user proxy1.0 pubkey quote random-file range rate referer request request-target
 resolve retry retry-delay retry-max-time sasl-authzid service-name sigalgs socks4 socks4a socks5
 socks5-gssapi-service socks5-hostname speed-limit speed-time stderr telnet-option tftp-blksize time-cond
-tls-earlydata tls-max tls13-ciphers tlsauthtype tlspassword tlsuser trace trace-ascii trace-config
+tls-max tls13-ciphers tlsauthtype tlspassword tlsuser trace trace-ascii trace-config
 unix-socket upload-file upload-flags url-query user user-agent variable vlan-priority write-out
 """.split())
 _WGET_SHORT = frozenset("eoaiBtOTwQPUlARDIX")
@@ -94,17 +94,22 @@ class Destination:
     url: str | None
 
 
-def bare_destinations(parsed: Parsed, variables: Mapping[str, str]) -> list[Destination]:
+def bare_destinations(
+    parsed: Parsed, variables: Mapping[str, str], *, through_shell: bool
+) -> list[Destination]:
     """Every destination without ``http(s)://`` in the network programs of a command.
 
     ``variables`` are the ones whose value is known and is not the secret.
+    ``through_shell`` says that a shell runs the command, and splits an unquoted variable.
     """
     found: list[Destination] = []
     for words in parsed.segments:
-        rest = _after_env(_skip_assignments(words))
+        if through_shell:
+            words = split_variables(words, variables)
+        rest = real_program(words, variables)
         if not rest:
             continue
-        program = program_name(rest[0].raw)
+        program = program_name(spelled(rest[0], variables))
         if program not in _PROGRAMS:
             continue
         for word in _targets(program, rest[1:]):
@@ -126,15 +131,6 @@ def bare_destinations(parsed: Parsed, variables: Mapping[str, str]) -> list[Dest
             if item not in found:
                 found.append(item)
     return found
-
-
-def _after_env(words: list[Word]) -> list[Word]:
-    if not words or program_name(words[0].raw) != "env":
-        return words
-    index = 1
-    while index < len(words) and (words[index].raw.startswith("-") or is_assignment(words[index])):
-        index += 2 if words[index].raw in ("-u", "--unset", "-C", "--chdir") else 1
-    return words[index:]
 
 
 def _after_prefix(word: Word, length: int) -> Word:

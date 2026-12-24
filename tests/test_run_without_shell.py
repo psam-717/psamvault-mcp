@@ -94,8 +94,9 @@ async def test_allow_shell_still_starts_a_plain_command_directly(project, monkey
 
 async def test_a_command_that_needs_a_shell_is_refused(project):
     for command in ("git push; touch pwned", "git push | cat", "git push > pwned", "echo $(touch pwned)",
-                    "sh -c 'touch pwned'", "git push & touch pwned", "echo $HOME"):
-        result = await _run(project, command)
+                    "sh -c 'touch pwned'", "$SH -c 'touch pwned'", "/bin/s[h] -c 'touch pwned'",
+                    "timeout 5 sh -c 'touch pwned'", "git push & touch pwned", "echo $HOME"):
+        result = await _run(project, command, extra_env={"SH": "sh"})
         assert result["exit_code"] == -1, command
         assert "started without a shell" in result["error"]
     assert not (project / "pwned").exists()
@@ -130,6 +131,9 @@ async def test_every_command_in_a_shell_line_is_checked(project):
         result = await _run(project, command, extra_env={"TOOL": "pv"}, allow_shell=True)
         assert result["exit_code"] == -1
         assert "secret-revealing" in result["error"]
+    # The shell splits an unquoted variable, so this runs ``pv export``.
+    result = await _run(project, "git status && $BOTH", extra_env={"BOTH": "pv export"}, allow_shell=True)
+    assert "secret-revealing" in result["error"]
 
 
 async def test_a_path_prefix_decides_which_program_starts(project):
@@ -139,6 +143,20 @@ async def test_a_path_prefix_decides_which_program_starts(project):
     (other / "git").chmod(0o755)
     direct = await _run(project, f"PATH={other} git push")
     assert direct["stdout"] == "the other git\n"
+
+
+async def test_path_folders_are_read_from_workdir_like_a_shell_does(project):
+    """``other`` is not a folder of the server's own directory, and an empty PATH means workdir."""
+    for folder, program in (("other", "tool"), ("", "tool-here")):
+        (project / folder).mkdir(exist_ok=True)
+        stub = project / folder / program
+        stub.write_text("#!/bin/sh\necho found\n")
+        stub.chmod(0o755)
+        command = f"PATH={folder} {program}"
+        old = subprocess.run(["/bin/sh", "-c", command], cwd=project, capture_output=True, text=True)
+        assert old.stdout == "found\n"
+        assert (await _run(project, command))["stdout"] == "found\n"
+    assert (await _run(project, "PATH= git status"))["exit_code"] == 127
 
 
 async def test_an_assignment_cannot_clear_the_agent_marker(project):
