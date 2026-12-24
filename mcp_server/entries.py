@@ -49,16 +49,21 @@ def stored_name(kind: str, row: dict, asked: str | None = None) -> str:
 def open_row(vek: bytes, access_token: str, kind: str, row: dict, asked: str | None = None) -> dict:
     """The contents of one entry. ``asked`` is the name the caller wanted.
 
-    Raises :class:`EntryMismatch` for a version 2 entry that is not the one asked for.
+    Raises :class:`EntryMismatch` for a version 2 entry that is not the one asked for, and InvalidTag for
+    any other row that does not open.
     """
     if not is_bound(row):
-        return _OLD_OPEN[kind](vek=vek, encrypted_blob=row["encrypted_blob"], iv=row["iv"])
+        try:
+            return _OLD_OPEN[kind](vek=vek, encrypted_blob=row["encrypted_blob"], iv=row["iv"])
+        except (KeyError, TypeError, ValueError) as exc:
+            # Not hex, not JSON or a missing field: no more readable than a wrong key.
+            raise InvalidTag from exc
     name = stored_name(kind, row, asked)
     try:
         return open_entry(
             vek, user_id(access_token), kind, row["id"], name, row["encrypted_blob"], row["iv"]
         )
-    except InvalidTag as exc:
+    except (InvalidTag, KeyError, TypeError, ValueError, IndexError) as exc:
         raise EntryMismatch(
             f"The server's answer for '{name}' is not that entry, or it was changed. Nothing was used. "
             "If you just logged in to another account, try again. Otherwise tell the user."

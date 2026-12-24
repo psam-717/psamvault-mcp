@@ -137,6 +137,31 @@ async def test_usernames_come_from_the_encrypted_part(signed_in, httpx_mock: HTT
     ]}
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("damage", [
+    {"encrypted_blob": "not hex"}, {"iv": "ab"}, {"iv": None}, {"id": None}, {"format_version": 1, "iv": ""},
+])
+async def test_a_damaged_row_costs_only_its_own_username(signed_in, httpx_mock: HTTPXMock, damage):
+    damaged = {**_row(entries.VAULT, "gitlab.com", SITE), **damage}
+    httpx_mock.add_response(
+        url=f"{api_client.BASE_URL}/vault/export/all", json=[_row(entries.VAULT, "github.com", SITE), damaged]
+    )
+    result = await tools.list_vault_sites()
+    assert [site["username_hint"] for site in result["sites"]] == ["ada", None]
+
+
+@pytest.mark.asyncio
+async def test_that_a_site_exists_is_said_even_when_its_entry_cannot_be_read(signed_in, httpx_mock: HTTPXMock):
+    httpx_mock.add_response(
+        url=f"{api_client.BASE_URL}/vault/proxy/check/github.com",
+        json={"exists": True, "site_name": "github.com", "username_hint": "stale"},
+    )
+    httpx_mock.add_response(url=f"{api_client.BASE_URL}/vault/github.com", status_code=500)
+    assert await tools.check_credential_exists("github.com") == {
+        "exists": True, "site_name": "github.com", "username_hint": None,
+    }
+
+
 # ── writing ──────────────────────────────────────────────────────────────────
 
 

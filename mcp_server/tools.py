@@ -494,8 +494,12 @@ async def check_credential_exists(site_name: str) -> dict:
         found = await api_client.check_site_exists(access_token, site_name)
         if found.get("exists"):
             # The server may still have a readable copy of the username. The encrypted one is the right one.
-            row = await api_client.get_vault_entry(access_token, site_name)
-            found["username_hint"] = _username(get_vek(), access_token, row, site_name)
+            found["username_hint"] = None
+            try:
+                row = await api_client.get_vault_entry(access_token, site_name)
+                found["username_hint"] = _username(get_vek(), access_token, row, site_name)
+            except Exception as exc:  # the question was whether it exists, and that is answered
+                logger.warning("check_credential_exists: no username: %s", type(exc).__name__)
         return found
     except Exception as e:
         return {"error": str(e)}

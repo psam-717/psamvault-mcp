@@ -20,6 +20,8 @@ writes what that version stores.
   move. The call fails, and nothing is lost.
 - **Nothing changes until you log in with psamvault 0.9.** Accounts that have not moved work as before.
 - **Every machine that runs an agent needs both.** The move signs out your other machines.
+- **An entry saved before the move is protected from its next change on.** Until then a dishonest server
+  could still answer with another such entry. `psamvault rotate-key` (psamvault 0.10) does all of them at once.
 
 ### Changed
 
