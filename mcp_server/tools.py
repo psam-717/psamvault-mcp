@@ -1191,7 +1191,7 @@ async def run_with_credential(
         for _found in destinations.bare_destinations(
             parsed, {str(k): str(v) for k, v in (extra_env or {}).items()}
         ):
-            if _found.url is None:
+            if _found.url is None or egress.destination(_found.url) is None:
                 warnings.append(upcoming.unknown_host(_found.program, _found.shown))
                 continue
             _internal = _url_blocked(_found.url)

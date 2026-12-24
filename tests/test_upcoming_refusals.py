@@ -195,7 +195,15 @@ async def test_a_bare_internal_address_warns_and_still_runs(key, fake_curl):
     _policy({"mcp_use": "audit"})
     result = await _run("curl localhost:3000/x", extra_env=fake_curl)
     assert result["exit_code"] == 0
-    assert "internal address" in result["warning"]
+    assert "loopback" in result["warning"]
+    assert "valid hostname" not in result["warning"]
+
+
+async def test_a_word_that_is_not_a_host(key, fake_curl):
+    _policy({"mcp_use": "audit"})
+    result = await _run("curl a..b", extra_env=fake_curl)
+    assert "cannot tell which host curl would contact" in result["warning"]
+    assert "loopback" not in result["warning"]
 
 
 # ── export targets ───────────────────────────────────────────────────────────

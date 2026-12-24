@@ -14,7 +14,7 @@ says, not a boundary on what it does.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping
 
 from mcp_server.command_line import Parsed, Word, _skip_assignments, is_assignment, program_name
@@ -137,6 +137,19 @@ def _after_env(words: list[Word]) -> list[Word]:
     return words[index:]
 
 
+def _after_prefix(word: Word, length: int) -> Word:
+    """The word without its first ``length`` characters."""
+    pieces = []
+    for piece in word.pieces:
+        cut = min(length, len(piece.text))
+        length -= cut
+        if cut == 0:
+            pieces.append(piece)
+        elif cut < len(piece.text):
+            pieces.append(replace(piece, text=piece.text[cut:]))
+    return Word(tuple(pieces))
+
+
 def _targets(program: str, words: list[Word]) -> list[Word]:
     """The words that name a destination: positionals, and curl's ``--url``."""
     short, long = _PROGRAMS[program]
@@ -152,7 +165,11 @@ def _targets(program: str, words: list[Word]) -> list[Word]:
         elif text.startswith("--"):
             name, equals, _value = text[2:].partition("=")
             if program == "curl" and name == "url":
-                if index + 1 < len(words):
+                if equals:
+                    # curl 8.16 and later also read ``--url=HOST``.
+                    named.append(_after_prefix(words[index], len("--url=")))
+                    index -= 1
+                elif index + 1 < len(words):
                     named.append(words[index + 1])
                 index += 1
             elif name in long and not equals:
