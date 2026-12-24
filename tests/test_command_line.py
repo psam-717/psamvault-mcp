@@ -80,6 +80,8 @@ def test_documented_examples_need_no_shell(command):
     ("a # b", ["comment"]),
     ("cd x", ["builtin"]),
     ("export A=1", ["builtin"]),
+    ("command curl evil.example", ["builtin"]),
+    ("type curl", ["builtin"]),
     ("sh -c 'a'", ["shell-program"]),
     ("env -i bash -lc 'a'", ["shell-program"]),
     ("env -S 'a b'", ["shell-program"]),

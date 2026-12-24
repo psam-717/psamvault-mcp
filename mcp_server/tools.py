@@ -1169,7 +1169,7 @@ async def run_with_credential(
                 }
 
         for _found in destinations.bare_destinations(parsed, _plain_env):
-            if _found.url is None:
+            if _found.url is None or egress.destination(_found.url) is None:
                 _dest = limits.unknown_host(_found.program, _found.shown)
             else:
                 _internal = _url_blocked(_found.url)

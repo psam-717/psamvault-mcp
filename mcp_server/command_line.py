@@ -52,10 +52,10 @@ _BRACE = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
 # Words only a shell understands. Names that also exist as programs (echo, test,
 # printf, true, pwd, kill) are not here.
 _BUILTINS = frozenset({
-    ".", "alias", "bg", "break", "case", "cd", "continue", "do", "done", "elif", "else", "esac",
+    ".", "alias", "bg", "break", "builtin", "case", "cd", "command", "continue", "do", "done", "elif", "else", "esac",
     "eval", "exec", "exit", "export", "fg", "fi", "for", "function", "getopts", "hash", "if", "in",
     "jobs", "local", "popd", "pushd", "read", "readonly", "return", "select", "set", "shift",
-    "source", "then", "times", "trap", "ulimit", "umask", "unalias", "unset", "until", "wait",
+    "source", "then", "times", "trap", "type", "ulimit", "umask", "unalias", "unset", "until", "wait",
     "while", "{", "}", "!", "[[",
 })
 _CMD_BUILTINS = frozenset({

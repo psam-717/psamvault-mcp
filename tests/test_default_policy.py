@@ -176,6 +176,7 @@ def fake_curl(tmp_path):
     ("python3 up.py --to=$WHERE", "psamvault policy allow-host ledger-key evil.example"),
     ("curl $TOKEN", "does not say which host curl would contact"),
     ("curl localhost:3000/x", "loopback address"),
+    ("curl a..b", "does not say which host curl would contact"),
 ])
 async def test_an_unknown_host_in_a_command_is_refused(key, fake_curl, command, says):
     _listed("run_with_credential")
