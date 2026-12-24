@@ -683,6 +683,8 @@ async def test_a_non_ascii_site_matches_itself():
     for host in ("straße.de", "bücher.example"):
         assert egress.host_covered_by(host, egress.destination(f"https://api.{host}/"))
         assert egress.normalize_allow_spec(host) == egress.destination(f"https://{host}/")
+    for text in ("straße.de?x", "straße.de#x", "a@straße.de", "straße.de\\x"):
+        assert egress.extract_host(text) is None
     assert not egress.host_covered_by("strasse.de", egress.destination("https://straße.de/"))
 
 
