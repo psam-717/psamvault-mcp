@@ -382,10 +382,9 @@ The server and its usage skill are a **pinned pair**, and the pairing ships *ins
 | `notes` | A one-line summary of the release. |
 | `tools` | The release's tool **fingerprint** — the sorted list of tool names. |
 
-The newest entry in the contract is **0.5.6** (skill floor 1.9.1, **breaking**). No tool was removed or
-renamed, but some calls that 0.5.5 allowed are now refused: an API key goes only to hosts tied to that
-key, and a site password only to its own site, until a human allows another host with
-`psamvault policy allow-host`. It adds `generate_and_store_password`, so the fingerprint is 14 tools. The
+The newest entry in the contract is **0.5.6** (skill floor 1.9.1, **not** breaking). No tool was removed
+or renamed, and a host that is not on a secret's list is a warning unless `mcp_use` is `enforce`. It
+adds `generate_and_store_password`, so the fingerprint is 14 tools. The
 skill floor is still 1.9.1, because the private skill does not document the new tool yet; the public
 usage skill in this repository is 1.11.0. Older entries are kept, so an
 install can be told what it is missing without reaching the network. The contract's own schema, skill repo/path, and
