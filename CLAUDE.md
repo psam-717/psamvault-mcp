@@ -81,7 +81,7 @@ use_credential(
 )
 ```
 
-The credential value is not a result field. `target_url` must be an absolute http or https URL. The secret belongs on that entry's own site (a site named `github.com` covers `api.github.com`), on the API key's service hosts, or on a host a human allowed with `psamvault policy allow-host <entry> <host>`. For any other host, `mcp_use` `enforce` refuses the call; every other mode, including the default, makes it and adds a `warning` to the result. Tell the user what the warning says. A redirect to another site never carries the secret. There is no MCP parameter that grants a host. Do not edit `~/.psamvault/policy.json`. The response is scrubbed of the secret; that scrub is defence in depth, and the host check is the boundary under `enforce`.
+The credential value is not a result field. `target_url` must be an absolute http or https URL. The secret belongs on that entry's own site (a site named `github.com` covers `api.github.com`), on the API key's service hosts, or on a host a human allowed with `psamvault policy allow-host <entry> <host>`. For any other host, `mcp_use` `enforce` refuses the call; every other mode, including the default, makes it and adds a `warning` to the result. Tell the user what the warning says. A redirect never carries the secret to another site that is not listed. There is no MCP parameter that grants a host. Do not edit `~/.psamvault/policy.json`. The response is scrubbed of the secret; that scrub is defence in depth, and the host check is the boundary under `enforce`.
 
 ### 5. Protecting `.env` files
 
