@@ -5,6 +5,9 @@ spawns a subprocess with a credential injected via environment variable
 or stdin pipe, captures output, and redacts the credential value before
 returning — so the calling agent never sees the secret.
 
+The program is started without a shell. ``mcp_server.command_line`` reads the
+command the way the shell did, so ``twine upload dist/*`` gets the same arguments.
+
 The child is always started with ``PSAMVAULT_AGENT=1``. That is the marker
 the psamvault CLI's reveal gate treats as an agent, and ``extra_env`` cannot
 override it. A normalised blocklist refuses the obvious secret-revealing
@@ -19,10 +22,13 @@ import contextlib
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import tempfile
 from typing import Optional
+
+from mcp_server import command_line
 
 # Set on every child. Truthy values the CLI counts as an agent are
 # 1/true/yes/on (psamvault-cli caller.py). "1" is the value ``--agent`` sets.
@@ -298,18 +304,8 @@ def _refusal(operation: str) -> str:
     )
 
 
-def _is_command_blocked(command: str, *, posix: bool | None = None) -> str | None:
-    """Return an error message if the command is blocked, else None.
-
-    ``posix`` selects the quoting rules. The default follows this process:
-    POSIX shlex on Unix, Windows shlex on Windows. Tests pass it explicitly
-    so both rule sets run on one machine.
-    """
-    if posix is None:
-        posix = os.name != "nt"
-    tokens = _split_command(command, posix=posix)
-    if not tokens:
-        return None
+def _are_tokens_blocked(tokens: list[str], *, posix: bool) -> str | None:
+    """The refusal for one simple command that is already split, or None."""
     tokens, cli_direct = _unwrap(tokens, posix=posix)
     if not tokens:
         return None
@@ -325,6 +321,38 @@ def _is_command_blocked(command: str, *, posix: bool | None = None) -> str | Non
     return None
 
 
+def _is_command_blocked(command: str, *, posix: bool | None = None) -> str | None:
+    """Return an error message if the command is blocked, else None.
+
+    ``posix`` selects the quoting rules. The default follows this process:
+    POSIX shlex on Unix, Windows shlex on Windows. Tests pass it explicitly
+    so both rule sets run on one machine.
+    """
+    if posix is None:
+        posix = os.name != "nt"
+    tokens = _split_command(command, posix=posix)
+    if not tokens:
+        return None
+    return _are_tokens_blocked(tokens, posix=posix)
+
+
+# cmd.exe reads a .cmd or .bat launcher's arguments itself, so these characters
+# can start a second command there even though no shell was asked for.
+_BATCH_UNSAFE = re.compile(r'[&|<>^%"!\r\n]')
+
+
+def _find_program(name: str, env: dict[str, str], workdir: Optional[str]) -> str | None:
+    """The file a shell in ``workdir`` would start for ``name``."""
+    base = os.path.abspath(workdir) if workdir else os.getcwd()
+    if os.path.dirname(name):
+        return shutil.which(os.path.join(base, name))
+    search = env.get("PATH") or os.defpath
+    if os.name == "nt":
+        # cmd.exe looks in the current folder first.
+        search = base + os.pathsep + search
+    return shutil.which(name, path=search)
+
+
 async def run_command_with_credential(
     command: str,
     credential_value: str,
@@ -334,8 +362,16 @@ async def run_command_with_credential(
     workdir: Optional[str] = None,
     timeout: int = 120,
     username: str | None = None,
+    allow_shell: bool = False,
 ) -> dict:
-    """Run a shell command with a credential injected via env var or stdin.
+    """Run a program with a credential injected via env var or stdin.
+
+    The program is started directly. The few things a shell did for a plain
+    command are done here: globs, a leading ``~``, ``NAME=value`` prefixes, and
+    ``$NAME`` for the injected variable and the ``extra_env`` keys, whose value
+    then stands in the program's arguments, as it did with a shell. A command
+    that needs more is refused, unless ``allow_shell`` hands it to the platform
+    shell as releases before 0.7.0 did.
 
     Output is scanned for the credential and its common encodings and replaced
     with ``[REDACTED]``. That scan is defence in depth, not a boundary: a form
@@ -343,7 +379,7 @@ async def run_command_with_credential(
     host that was not written in the command string.
 
     Args:
-        command:          Shell command to run (e.g. ``"twine upload dist/*"``).
+        command:          Program and arguments (e.g. ``"twine upload dist/*"``).
         credential_value: The plaintext credential (scoped to this function
                           call only — never serialised or logged).
         inject_as:        ``"env"`` — set as environment variable (default).
@@ -361,6 +397,7 @@ async def run_command_with_credential(
         timeout:          Max seconds to wait for the command to complete.
                           Default 120. Set higher for long-running operations
                           (e.g. large uploads, builds).
+        allow_shell:      A human's ``allow_shell`` setting. Off by default.
 
     Returns:
         A dict with keys:
@@ -422,6 +459,52 @@ async def run_command_with_credential(
     # default human-only policy then refuses the reveal.
     env[_AGENT_ENV] = "1"
 
+    variables = {str(key): str(value) for key, value in (extra_env or {}).items()}
+    if inject_as == "env":
+        variables[env_var_name] = credential_value
+        if env_var_name.upper() == "TWINE_PASSWORD":
+            variables["TWINE_USERNAME"] = "__token__"
+    parsed = command_line.parse(command, variables, environment=env)
+    executable: Optional[str] = None
+    argv: str | list[str] = command
+    if parsed.plain:
+        plan = command_line.expand(parsed, variables, workdir=workdir, home=_home(env))
+        blocked = _are_tokens_blocked(plan.argv, posix=True)
+        if blocked:
+            return _failed(blocked)
+        executable = _find_program(plan.argv[0], env, workdir)
+        if executable is None:
+            # What a shell reports: the command ran and found no such program.
+            return {
+                "exit_code": 127,
+                "stdout": "",
+                "stderr": _redact(f"{plan.argv[0]}: command not found", credential_value, username=username),
+            }
+        argv = plan.argv
+        if os.name == "nt":
+            argv = [executable, *argv[1:]]
+            if executable.lower().endswith((".cmd", ".bat")) and any(
+                _BATCH_UNSAFE.search(argument) for argument in argv[1:]
+            ):
+                return _failed(
+                    f"Refused to run {plan.argv[0]}: it is a batch file, and an argument has a character "
+                    "that cmd.exe would act on (& | < > ^ % \" ! or a new line)."
+                )
+        env.update(plan.assignments)
+        env[_AGENT_ENV] = "1"
+        if os.name != "nt":
+            env["PWD"] = os.path.abspath(workdir) if workdir else os.getcwd()
+    elif not allow_shell:
+        return _failed(
+            f"Refused to run this command: it uses {command_line.describe(parsed)}, and programs are "
+            f"started without a shell. {command_line.advice(parsed)}"
+        )
+    else:
+        for words in parsed.segments:
+            blocked = _are_tokens_blocked([word.raw for word in words], posix=parsed.posix)
+            if blocked:
+                return _failed(blocked)
+
     # Run the command on a WORKER THREAD with a blocking Popen. Two independent traps live here:
     #
     # 1. asyncio's Windows subprocess transport cannot be trusted in the MCP server's event loop:
@@ -439,7 +522,7 @@ async def run_command_with_credential(
         err_path = os.path.join(tmp, "stderr")
         try:
             timed_out, returncode, stdout_text, stderr_text = await asyncio.to_thread(
-                _run_blocking, command, env, workdir, timeout, stdin_data, out_path, err_path)
+                _run_blocking, argv, executable, env, workdir, timeout, stdin_data, out_path, err_path)
         except Exception as e:
             return {
                 "exit_code": -1,
@@ -468,8 +551,18 @@ async def run_command_with_credential(
     }
 
 
+def _failed(reason: str) -> dict:
+    return {"exit_code": -1, "stdout": "", "stderr": reason, "error": reason}
+
+
+def _home(env: dict[str, str]) -> str:
+    """The home directory ``~`` means to the child."""
+    return env.get("USERPROFILE" if os.name == "nt" else "HOME") or os.path.expanduser("~")
+
+
 def _run_blocking(
-    command: str,
+    command: str | list[str],
+    executable: Optional[str],
     env: dict,
     workdir: Optional[str],
     timeout: int,
@@ -479,6 +572,9 @@ def _run_blocking(
 ) -> tuple[bool, Optional[int], str, str]:
     """Run ``command`` with a blocking Popen (worker thread); returns
     ``(timed_out, returncode, stdout, stderr)``.
+
+    A list is a program and its arguments, started as ``executable``. A string is
+    for the platform shell.
 
     ``stdin`` is a file (or DEVNULL), never a pipe: with ``inject_as='stdin'`` the credential is
     written to a temp file first, so nothing here depends on pipe semantics at all.
@@ -495,7 +591,8 @@ def _run_blocking(
         with open(out_path, "wb") as out_f, open(err_path, "wb") as err_f:
             proc = subprocess.Popen(
                 command,
-                shell=True,
+                shell=isinstance(command, str),
+                executable=executable,
                 stdin=stdin_src,
                 stdout=out_f,
                 stderr=err_f,
