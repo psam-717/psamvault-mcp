@@ -561,8 +561,9 @@ async def test_a_redirect_that_echoes_the_secret_to_another_site_is_refused(
         lambda s: re.sub("%..", lambda m: m.group().lower(), quote(s, safe="")),
         lambda s: "".join(f"%{ord(c):02x}" for c in s),
         lambda s: quote("".join(f"%{ord(c):02x}" for c in s)),
+        lambda s: "".join(f"%{'25' * 9}{ord(c):02x}" for c in s),
     ],
-    ids=["lowercase escapes", "every character escaped", "escaped twice"],
+    ids=["lowercase escapes", "every character escaped", "escaped twice", "escaped ten times"],
 )
 @pytest.mark.parametrize("policy", [None, "enforce"])
 async def test_an_encoded_secret_in_a_redirect_is_found(
