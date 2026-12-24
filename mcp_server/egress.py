@@ -5,7 +5,14 @@ name or login URL, and subdomains of that domain. An API key may go to hosts
 the server can already tie to the key — a bundled verify recipe
 (``mcp_server.verify_recipes``) matched from the service, the service hint, or
 the key name, or a hostname written in those fields — and to the registrable
-domain of each such host. Anything else is refused until a human allows it.
+domain of each such host. Anything else is outside that list.
+
+What happens then follows ``mcp_use`` in the same policy file. ``enforce``
+refuses the call until a human allows the host. Any other mode, including the
+default, lets it through and returns a warning that names the host and the
+command that allows it. 0.5.5 and older checked no host at all, so refusing
+by default would stop agents that already work. The tools apply the mode; this
+module says whether a host is on the list and words both answers.
 
 The allow-list is the per-entry ``allow_hosts`` list in ``~/.psamvault/policy.json``,
 the file the psamvault CLI already uses for reveal policy (plan step 8,
@@ -25,15 +32,16 @@ the file the psamvault CLI already uses for reveal policy (plan step 8,
 This module only reads the file. No MCP tool writes it, and no tool argument
 grants a host.
 
-An API key with no recipe and no hostname stays refused until a human adds a
-host. A missing file allows nothing extra. A malformed file allows nothing
-extra and the refusal says so. ``allow_hosts`` does not override the SSRF
+An API key with no recipe and no hostname has no host on the list until a human
+adds one. A missing file allows nothing extra. A malformed file allows nothing
+extra and the message says so. ``allow_hosts`` does not override the SSRF
 block; callers check that first.
 
 The psamvault CLI writes ``allow_hosts`` with ``psamvault policy allow-host``.
 This module only reads the file. Tool-use policy (``mcp_use``, ``allow_tools``,
 ``ask_each_time``) is a separate read of the same file in ``mcp_server.policy``:
-a broken file allows no extra host here, and is ``mcp_use`` ``audit`` there.
+a broken file allows no extra host here, and is ``mcp_use`` ``audit`` there, so
+a host outside the list is a warning.
 """
 
 from __future__ import annotations
@@ -41,11 +49,15 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
-from mcp_server import verify_recipes
+import httpx
+
+from mcp_server import mcp_use, verify_recipes
+from mcp_server import policy as mcp_policy
 from mcp_server.public_suffix import registrable_domain
 
 _HOST_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
@@ -55,6 +67,11 @@ _URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>]+", re.I)
 def policy_path() -> Path:
     """The CLI policy file. Resolved at call time so tests can redirect home."""
     return Path.home() / ".psamvault" / "policy.json"
+
+
+def refuses_unlisted_hosts(path: Path | None = None) -> bool:
+    """True when a host outside the list stops the call. Otherwise it is a warning."""
+    return mcp_policy.load(path).mcp_use == mcp_use.MODE_ENFORCE
 
 
 @dataclass
@@ -117,6 +134,20 @@ def load_policy(path: Path | None = None) -> LoadedPolicy:
     return loaded
 
 
+def _ascii_host(host: str) -> str:
+    """``host`` in the form that is sent. Raises when it has none.
+
+    A name with non-ASCII characters is read by httpx, which sends the request, so
+    the host that is checked is the host that is contacted: ``127。0。0。1`` is
+    127.0.0.1, and ``straße.de`` is not ``strasse.de``.
+    """
+    if ":" in host:
+        return host
+    if host.isascii():
+        return host.encode("idna").decode("ascii")
+    return httpx.URL(scheme="https", host=host).raw_host.decode("ascii").strip(".").lower()
+
+
 def extract_host(value: str) -> str | None:
     """Hostname from a URL, a host, or ``host:port``. None when it is not one."""
     text = (value or "").strip()
@@ -137,8 +168,8 @@ def extract_host(value: str) -> str | None:
         return None
     host = host.strip(".").lower()
     try:
-        host = host.encode("idna").decode("ascii")
-    except UnicodeError:
+        host = _ascii_host(host)
+    except (UnicodeError, httpx.InvalidURL):
         return None
     if _is_ip(host) or _is_dns_host(host):
         return host
@@ -260,6 +291,26 @@ def _how_to_allow(entry: str, host: str, policy: LoadedPolicy) -> str:
     )
 
 
+def _allow_command(entry: str, host: str) -> str:
+    return f"psamvault policy allow-host {shlex.quote(entry)} {shlex.quote(host)}"
+
+
+def _warning(what: str, entry: str, host: str, anchors: list[str], policy: LoadedPolicy) -> str:
+    if anchors:
+        known = f"psamvault knows it for {_roots(anchors)}"
+    else:
+        known = "psamvault knows no host for it"
+    note = ""
+    if policy.warnings:
+        note = " Policy file was not fully applied: " + "; ".join(policy.warnings) + "."
+    return (
+        f"Warning: {host!r} is not a known host for the {what} {entry!r} ({known}). "
+        "It was allowed this time. A later release will refuse it until a human runs "
+        f"`{_allow_command(entry, host)}` (psamvault 0.8.0 or later). "
+        "Tell the user. There is no MCP tool that allows a host." + note
+    )
+
+
 def _roots(hosts: list[str]) -> str:
     roots: list[str] = []
     for host in hosts:
@@ -267,6 +318,18 @@ def _roots(hosts: list[str]) -> str:
         if reg not in roots:
             roots.append(reg)
     return ", ".join(roots)
+
+
+def destination(url: str) -> str | None:
+    """The host an http(s) ``url`` names, normalised. None when it has no usable one."""
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").strip(".").lower()
+        if parsed.scheme not in ("http", "https") or not host:
+            return None
+        return _ascii_host(host) or None
+    except (UnicodeError, ValueError, httpx.InvalidURL):
+        return None
 
 
 def refusal(
@@ -277,22 +340,18 @@ def refusal(
     site_candidates: list[str],
     service_identifiers: list[str],
     policy: LoadedPolicy | None = None,
+    warn: bool = False,
 ) -> str | None:
-    """Error string when ``url`` may not receive this secret. None when it may.
+    """Why ``url`` is outside this secret's hosts. None when it is one of them.
+
+    The text is a refusal, or with ``warn`` the warning for a call that goes
+    ahead. A URL with no usable host gets the same error either way: callers
+    reject it with :func:`destination` first.
 
     Does not apply the SSRF block. Callers reject loopback and private targets
     first; an allow_hosts entry cannot turn that off.
     """
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        return "target_url must be an absolute http or https URL."
-    target = parsed.hostname
-    if target:
-        target = target.strip(".").lower()
-        try:
-            target = target.encode("idna").decode("ascii")
-        except UnicodeError:
-            target = None
+    target = destination(url)
     if not target:
         return "target_url must be an absolute http or https URL with a hostname."
 
@@ -306,6 +365,8 @@ def refusal(
         anchors = site_hosts(site_candidates)
         if any(host_covered_by(anchor, target) for anchor in anchors):
             return None
+        if warn:
+            return _warning("site password", entry, target, anchors, loaded)
         if not anchors:
             why = (
                 f"Refused to send the site password for {entry!r} to {target!r}. "
@@ -322,6 +383,8 @@ def refusal(
     anchors = service_anchor_hosts(service_identifiers)
     if any(host_covered_by(anchor, target) for anchor in anchors):
         return None
+    if warn:
+        return _warning("API key", entry, target, anchors, loaded)
     if not anchors:
         why = (
             f"Refused to send API key {entry!r} to {target!r}. "

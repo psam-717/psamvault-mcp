@@ -76,12 +76,12 @@ The tool description, verbatim:
 > Scrubbing is defence in depth, not a boundary: a form the scrubber does not know, or a program that
 > contacts a host never written in the command, can still move the value.
 >
-> Every http(s) URL written in the command is checked the same way as use_credential. A site password
-> may only be used when those URLs stay on that site. An API key may only be used when they stay on
-> its service hosts, or on hosts a human allowed for that entry in ~/.psamvault/policy.json under
-> entries["<entry>"].allow_hosts. Any other URL is refused before the command runs. Loopback and
-> private URLs stay blocked. A command with no URL is not host-checked, because the destination is
-> not in the command.
+> Every http(s) URL written in the command is checked the same way as use_credential. A site
+> password may only be used when those URLs stay on that site. An API key may only be used when they
+> stay on its service hosts, or on hosts a human allowed for that entry in ~/.psamvault/policy.json
+> under entries["<entry>"].allow_hosts. Any other URL adds the same warning, or is refused before
+> the command runs under mcp_use enforce. Loopback and private URLs stay blocked. A command with no
+> URL is not host-checked, because the destination is not in the command.
 >
 > The child is always started with PSAMVAULT_AGENT=1. extra_env cannot override it, including with 0
 > or an empty value, and neither can naming that variable as env_var_name. The psamvault CLI reveal
@@ -150,8 +150,9 @@ Three checks run before the subprocess starts:
   loopback, private, or link-local address is rejected, so a command like
   `curl http://169.254.169.254/$KEY` cannot be used to send the credential to an internal endpoint.
   Listing that address in `allow_hosts` does not override this.
-- **Destination check.** The same URLs must stay on the entry's own site, the API key's service
-  hosts, or a host a human listed for that entry. A command with no `http(s)` URL is not host-checked:
+- **Destination check.** The same URLs belong on the entry's own site, the API key's service
+  hosts, or a host a human listed for that entry. Any other one adds a `warning` to the result, or
+  under `mcp_use` `enforce` stops the command. A command with no `http(s)` URL is not host-checked:
   `twine upload` and `git push` name no URL, so the tool cannot see where they connect. That is a
   limit of reading the command text, not a grant to send the secret anywhere.
 - **Blocked-command guard.** As above — the secret-revealing psamvault spellings and `.psamvault`
@@ -165,21 +166,23 @@ run.
 
 The tool description, verbatim:
 
-> Make an authenticated HTTP request using a credential stored in psamvault. The lookup checks API key
-> entries first, then vault (site password) entries — so you can use both API keys and site passwords.
-> Use it when target_url is that entry's own site, or the API key's service. A site password is sent
-> only to the registrable domain of its site name or login URL, and to subdomains of that domain. An
-> API key is sent only to hosts its service already names — a bundled verify recipe matched from the
-> service, the service hint, or the key name, or a hostname written in those fields — including that
-> host's registrable domain and subdomains, or to hosts a human has listed for the entry. Any other
-> host is refused, including a redirect that leaves an allowed host. An API key with no known service
-> host is refused until a human allows one. Loopback and private addresses stay blocked, and
-> allow_hosts cannot override that block. target_url must be an absolute http or https URL.
+> Make an authenticated HTTP request using a credential stored in psamvault. The lookup checks API
+> key entries first, then vault (site password) entries — so you can use both API keys and site
+> passwords. Use it when target_url is that entry's own site, or the API key's service. A site
+> password belongs on the registrable domain of its site name or login URL, and on subdomains of
+> that domain. An API key belongs on hosts its service already names — a bundled verify recipe
+> matched from the service, the service hint, or the key name, or a hostname written in those fields
+> — including that host's registrable domain and subdomains, or on hosts a human has listed for the
+> entry. Do not send a secret anywhere else. For any other host, mcp_use enforce refuses the call;
+> every other mode, including the default, makes it and adds a warning to the result. Tell the user
+> what the warning says. A redirect never carries the secret to another site that is not listed. Loopback and private
+> addresses stay blocked, and allow_hosts cannot override that block. target_url must be an absolute
+> http or https URL.
 >
 > The credential value is not returned. Response bodies and headers are scrubbed of the secret in its
 > raw form, reversed text, 8-character prefix, and common encodings (base64 and urlsafe base64, with
 > and without padding, URL-encoding, hex, and the basic-auth user:pass blob). Scrubbing is defence in
-> depth. The host check is the boundary.
+> depth. The host check is the boundary under `enforce`.
 
 ```
 Agent: "Get my top 10 starred repos"
@@ -202,32 +205,41 @@ refused.
 
 ### Where the secret may go
 
-This is the boundary. Scrubbing the response is not.
+These are the hosts each secret belongs on. What happens on any other host follows `mcp_use`:
+
+- **`enforce`** refuses the call before the secret is sent.
+- **Every other mode**, including the default, makes the request and adds a `warning` to the result.
+  It names the host and the command that allows it. 0.5.5 checked no host, so refusing by default
+  would stop agents that already work. A later release will make `enforce` the default.
+
+Scrubbing the response is not a substitute for either.
 
 - **Site password.** The host must be the registrable domain of the site name or of the entry's login
   URL, or a subdomain of that domain. `leakcheck.example` may be sent to `leakcheck.example` and
   `api.leakcheck.example`. It may not be sent to `notleakcheck.example` or to `httpbin.org`. A name
   that is not a hostname (`MyBank`) has no implicit host unless the entry has a login URL; until a
-  human allows a host, every target is refused. Registrable domains follow the Public Suffix List,
+  human allows a host, no target is on its list. Registrable domains follow the Public Suffix List,
   including private suffixes, so `bank.co.uk` does not cover `attacker.co.uk` and `psam.github.io`
   does not cover `other.github.io`.
 - **API key.** The host must belong to the service, or be listed for that entry. Service hosts come
   from a bundled verify recipe (`github` → `api.github.com`, and then `github.com` and its other
   subdomains; likewise `render`, `openrouter`, `tavily`) when the service, the service hint, or the
   key name matches that recipe, and from any hostname written in those fields. A key whose name,
-  service, and hint match nothing — no recipe, no hostname — has **no known service host** and is
-  refused until a human allows one. A token inside the name can select a recipe: a key called
+  service, and hint match nothing — no recipe, no hostname — has **no known service host** until a
+  human allows one. A token inside the name can select a recipe: a key called
   `github-backup` is treated as GitHub.
 - **Human allow-list.** `~/.psamvault/policy.json`, key `entries["<entry>"].allow_hosts`. One host, or
-  `*.example.com` for that domain and its subdomains. A human edits the file (mode 0600). There is no
+  `*.example.com` for that domain and its subdomains. A human adds one with
+  `psamvault policy allow-host <entry> <host>` (psamvault 0.8.0 or later). There is no
   MCP parameter and no MCP tool that adds a host. See
-  [Configuration](../reference/configuration.md#destination-allow-list). The psamvault CLI does not
-  validate this key yet; writing it by hand is the supported step.
-- **Redirects.** Each hop is checked before the secret is sent there. A redirect from an allowed host
-  to a disallowed host is refused, and so is a redirect to a loopback or private address. At most 5
+  [Configuration](../reference/configuration.md#destination-allow-list).
+- **Redirects.** Each hop is checked before the secret is sent there. Under `enforce` a redirect to a
+  host that is not on the list is refused. In the other modes it is followed, without the secret when
+  it leads to another site. A redirect to a loopback or private address is always refused. At most 5
   redirects are followed. `http` to an allowed public host is still accepted; only the host is bound.
 - **SSRF.** Loopback, private, link-local, and `.local` / `.internal` targets are still refused, and
-  `allow_hosts` cannot override that.
+  `allow_hosts` cannot override that. A public name is not looked up first, so one whose DNS record
+  points at a private address is not caught.
 
 The response is parsed as JSON where possible (falling back to text). Sensitive response headers —
 `set-cookie`, `authorization`, `www-authenticate`, `proxy-authenticate`, `set-cookie2` — are stripped,
@@ -281,15 +293,13 @@ or vault entries.` — the entry is not stored. Use `list_api_keys()` / `list_va
 right name, and tell the user they need to add it (via the psamvault CLI) if it is genuinely absent.
 Do not substitute a different site.
 
-### The host was refused
+### The host was refused, or the result has a warning
 
-`use_credential` returns `{"error": ...}` and `run_with_credential` returns `exit_code: -1` when the
-target is not this entry's site or the key's service. The error names the host and tells the user to
-add it under `entries["<entry>"].allow_hosts` in `~/.psamvault/policy.json`. Relay that. Do not edit
-the policy file, do not invent an MCP argument for it, and do not point the same secret at another
-host to read it back. An API key with no known service host says so explicitly ("no known service
-host") and stays refused until a human allows one. A redirect off an allowed host is the same refusal,
-and the request to the second host is not made.
+When the target is not this entry's site or the key's service, the result has a `warning` that names
+the host and the `psamvault policy allow-host` command. Under `mcp_use` `enforce`, `use_credential`
+returns `{"error": ...}` and `run_with_credential` returns `exit_code: -1` instead. Relay either
+one. Do not edit the policy file, do not invent an MCP argument for it, and do not point the same
+secret at another host to read it back. An API key with no known service host says so.
 
 ### Unknown injection mode
 

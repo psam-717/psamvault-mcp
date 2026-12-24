@@ -36,23 +36,24 @@ is not on the row and is not in the tool result.
 ### Rule 3: use_credential for API requests
 Use `use_credential` for an authenticated HTTP request to that entry's own site
 or the API key's service. It looks up API key entries first, then falls back to
-vault (site password) entries if no API key is found. A site password is sent
-only to the registrable domain of its site name or login URL, and to subdomains
-of that domain. An API key is sent only to hosts its service already names (a
-bundled verify recipe, or a hostname in the service, the service hint, or the
-key name), or to a host a human has listed for the entry. Any other host is
-refused, including a redirect that leaves an allowed host. An API key with no
-known service host is refused until a human allows one. `target_url` must be an
-absolute http or https URL. Loopback and private addresses stay blocked.
+vault (site password) entries if no API key is found. A site password belongs on
+the registrable domain of its site name or login URL, and on subdomains of that
+domain. An API key belongs on hosts its service already names (a bundled verify
+recipe, or a hostname in the service, the service hint, or the key name), or on
+a host a human has listed for the entry. Do not send a secret anywhere else. For
+any other host, `mcp_use` `enforce` refuses the call; every other mode,
+including the default, makes it and adds a `warning` to the result. A redirect
+never carries the secret to another site that is not listed. `target_url` must be an absolute http
+or https URL. Loopback and private addresses stay blocked.
 
-A human allows a host by editing `~/.psamvault/policy.json` (mode 0600) under
-`entries["<entry>"].allow_hosts`. There is no MCP parameter that grants a host.
-Relay the error. Do not edit the policy file, and do not send the secret to
-another host to read it back.
+A human allows a host with `psamvault policy allow-host <entry> <host>`. There
+is no MCP parameter that grants a host. Relay the warning or the error. Do not
+edit the policy file, and do not send the secret to another host to read it
+back.
 
 The credential value is not a result field. The response body and headers are
 scrubbed of the secret and its common encodings. Scrubbing is defence in depth.
-The host check is the boundary.
+The host check is the boundary under `enforce`.
 
 Supported injection modes:
 - `bearer_token` — Authorization: Bearer <key> (default)
@@ -73,7 +74,8 @@ If you are unsure whether a credential exists, call `check_credential_exists`.
 - `browser_login` fills credentials inside a browser — you never see them.
 - `use_credential` injects a credential into an HTTP request to that entry's own
   site or the key's service, and returns the response after scrubbing the secret
-  out of the body and headers. Any other host is refused.
+  out of the body and headers. Any other host adds a `warning`, or is refused
+  under `enforce`.
 - `run_with_credential` injects a credential into a CLI subprocess. `http(s)` URLs
   in the command follow the same host rule. Stdout and stderr are scrubbed of the
   raw value, the reversed text, and the common encodings. That scrub is defence
@@ -181,7 +183,7 @@ add `.env` to their `.gitignore`.
 | `get_username_for_site` | Get username only | When username is needed in a form/API |
 | `browser_login` | Full login via browser | **Always** for login/authenticate requests |
 | `generate_and_store_password` | Generate a password and store a new site entry | When the user wants a new site password. Never returns the value. Refuses an existing site |
-| `use_credential` | Authenticated HTTP to the entry's site or the key's service | When that host is the one you are calling. Other hosts are refused |
+| `use_credential` | Authenticated HTTP to the entry's site or the key's service | When that host is the one you are calling. Other hosts add a `warning` or are refused |
 | `scan_and_protect` | Scan .env files for exposed secrets | **First** when working in a project with .env files |
 | `run_with_credential` | CLI with the credential in env or stdin; URLs in the command are host-checked; output scrubbed | twine, docker login, npm, git, pip — not an arbitrary HTTP call |
 | `export_key_to_mcp_config` | Write a vault key into an agent MCP config (auto-verifies) | When an agent host needs an MCP server authenticated by a vault key |

@@ -388,26 +388,28 @@ or `{"error": ...}`.
 
 **Group:** API Key Operations. Gated by [MCP use policy](#which-tools-may-use-a-secret) before decryption and before the host check.
 
-**Purpose**, verbatim: Make an authenticated HTTP request using a credential stored in psamvault. The
-lookup checks API key entries first, then vault (site password) entries — so you can use both API keys
-and site passwords. Use it when target_url is that entry's own site, or the API key's service. A site
-password is sent only to the registrable domain of its site name or login URL, and to subdomains of
-that domain. An API key is sent only to hosts its service already names — a bundled verify recipe
-matched from the service, the service hint, or the key name, or a hostname written in those fields —
-including that host's registrable domain and subdomains, or to hosts a human has listed for the entry.
-Any other host is refused, including a redirect that leaves an allowed host. An API key with no known
-service host is refused until a human allows one. Loopback and private addresses stay blocked, and
-allow_hosts cannot override that block. target_url must be an absolute http or https URL.
+**Purpose**, verbatim: Make an authenticated HTTP request using a credential stored in psamvault.
+The lookup checks API key entries first, then vault (site password) entries — so you can use both
+API keys and site passwords. Use it when target_url is that entry's own site, or the API key's
+service. A site password belongs on the registrable domain of its site name or login URL, and on
+subdomains of that domain. An API key belongs on hosts its service already names — a bundled verify
+recipe matched from the service, the service hint, or the key name, or a hostname written in those
+fields — including that host's registrable domain and subdomains, or on hosts a human has listed for
+the entry. Do not send a secret anywhere else. For any other host, mcp_use enforce refuses the call;
+every other mode, including the default, makes it and adds a warning to the result. Tell the user
+what the warning says. A redirect never carries the secret to another site that is not listed. Loopback and private
+addresses stay blocked, and allow_hosts cannot override that block. target_url must be an absolute
+http or https URL.
 
-A human allows a host by editing ~/.psamvault/policy.json (mode 0600) under
-entries["<entry>"].allow_hosts. Example: {"entries": {"ledger-key": {"allow_hosts":
-["api.ledger.example"]}}}. A leading "*." allows that domain and its subdomains; any other value is
-one host. There is no MCP parameter that grants a host.
+A human allows a host with `psamvault policy allow-host <entry> <host>`, or in
+~/.psamvault/policy.json under entries["<entry>"].allow_hosts. Example: {"entries": {"ledger-key":
+{"allow_hosts": ["api.ledger.example"]}}}. A leading "*." allows that domain and its subdomains; any
+other value is one host. There is no MCP parameter that grants a host.
 
 The credential value is not returned. Response bodies and headers are scrubbed of the secret in its
 raw form, reversed text, 8-character prefix, and common encodings (base64 and urlsafe base64, with
 and without padding, URL-encoding, hex, and the basic-auth user:pass blob). Scrubbing is defence in
-depth. The host check is the boundary.
+depth. The host check is the boundary under `enforce`.
 
 Supported injection modes: bearer_token, api_key_header, basic_auth.
 
@@ -420,7 +422,7 @@ dict responses and lists-of-dicts.
 | Name | Type | Required | Meaning (registry text) |
 |---|---|---|---|
 | `site_name` | string | **yes** | The vault site whose credential to use, e.g.'github.com' |
-| `target_url` | string | **yes** | Absolute http or https URL. The secret is sent only to this entry's own site, its API service hosts, or a host a human allowed in ~/.psamvault/policy.json. |
+| `target_url` | string | **yes** | Absolute http or https URL, on this entry's own site, its API service hosts, or a host a human allowed in ~/.psamvault/policy.json. |
 | `method` | string, enum `GET` `POST` `PUT` `PATCH` `DELETE` | no (default `GET`) | HTTP method |
 | `inject_as` | string, enum `bearer_token` `api_key_header` `basic_auth` | no (default `bearer_token`) | How to inject the credential: bearer_token = Authorization: Bearer ***; api_key_header = <header_name>: <password>; basic_auth = Authorization: Basic *** |
 | `header_name` | string | required when `inject_as='api_key_header'` | The header name. |
@@ -429,27 +431,29 @@ dict responses and lists-of-dicts.
 | `extra_headers` | object | no | Optional additional headers to include in the request. |
 
 **Returns.** `{"success": true, "status_code": ..., "headers": {...}, "data": ...}`. The body is
-parsed as JSON where possible and falls back to text; `data` is filtered by `fields` when given.
-Before that, the body and the remaining headers are scrubbed of the secret (raw, reversed, the
-8-character prefix, and the encodings named above). Sensitive response headers (`set-cookie`,
-`authorization`, `www-authenticate`, `proxy-authenticate`, `set-cookie2`) are stripped. Errors return
-`{"error": ...}` — including `header_name is required when inject_as='api_key_header'.`, an unknown
-`inject_as` mode, an unknown credential, a rejected internal-address target, a target that is not an
-absolute http(s) URL, and a host the entry is not allowed to receive. A redirect to such a host is
-refused and not followed. The refusal names `~/.psamvault/policy.json` and `allow_hosts` so a human
-can add the host. The server does not follow more than 5 redirects.
+parsed as JSON where possible and falls back to text; `data` is filtered by `fields` when given. A
+`warning` is added when a host is not on the entry's list, and when a redirect left the secret
+behind. Before that, the body and the remaining headers are scrubbed of the secret (raw, reversed,
+the 8-character prefix, and the encodings named above). Sensitive response headers (`set-cookie`,
+`authorization`, `www-authenticate`, `proxy-authenticate`, `set-cookie2`) are stripped. Errors
+return `{"error": ...}` — including `header_name is required when inject_as='api_key_header'.`, an
+unknown `inject_as` mode, an unknown credential, a rejected internal-address target, a target that
+is not an absolute http(s) URL, and, under `enforce`, a host the entry is not allowed to receive or
+a redirect to one. The refusal names `~/.psamvault/policy.json` and `allow_hosts` so a human can add
+the host. In the other modes a redirect to another site is followed without the secret. The server
+does not follow more than 5 redirects.
 
 **When to use it.** When the request goes to that entry's own site, or to the API key's service.
 GitHub is the usual case: a site named `github.com`, or a key whose service or name matches the
 bundled `github` recipe, may call `https://api.github.com/...`. Do not use it to send a stored secret
-to an unrelated host (an echo service, a webhook, a pastebin). That call is refused. For a CLI that
+to an unrelated host (an echo service, a webhook, a pastebin). For a CLI that
 reads a token from the environment or stdin, use `run_with_credential`.
 
 **Name resolution.** `site_name` accepts a vault site name (`github.com`), an API key's stored name
 (`project/.env/KEY`), or a unique leaf. See [Naming an API key](#naming-an-api-key).
 
 **The credential value is not a result field.** What comes back is the HTTP response, after the scrub
-above. Scrubbing is defence in depth. A host the entry does not own is the thing that is refused.
+above. Scrubbing is defence in depth. The host check is what says where the secret belongs.
 
 ---
 
@@ -468,11 +472,11 @@ Scrubbing is defence in depth, not a boundary: a form the scrubber does not know
 contacts a host never written in the command, can still move the value.
 
 Every http(s) URL written in the command is checked the same way as use_credential. A site password
-may only be used when those URLs stay on that site. An API key may only be used when they stay on its
-service hosts, or on hosts a human allowed for that entry in ~/.psamvault/policy.json under
-entries["<entry>"].allow_hosts. Any other URL is refused before the command runs. Loopback and
-private URLs stay blocked. A command with no URL is not host-checked, because the destination is not
-in the command.
+may only be used when those URLs stay on that site. An API key may only be used when they stay on
+its service hosts, or on hosts a human allowed for that entry in ~/.psamvault/policy.json under
+entries["<entry>"].allow_hosts. Any other URL adds the same warning, or is refused before the
+command runs under mcp_use enforce. Loopback and private URLs stay blocked. A command with no URL is
+not host-checked, because the destination is not in the command.
 
 The child is always started with PSAMVAULT_AGENT=1. extra_env cannot override it, including with 0 or
 an empty value, and neither can naming that variable as env_var_name. The psamvault CLI reveal gate
@@ -531,12 +535,13 @@ is defence in depth, not a guarantee: an encoding the scrubber does not know can
 program can contact a host that was never written in the command. The child is always started with
 `PSAMVAULT_AGENT=1`, which `extra_env` cannot override, and the psamvault CLI reveal gate refuses a
 reveal. Obvious spellings are also refused first (`get` / `vault get`, `ak-get` / `ak get`,
-`note-get` / `note get`, `export` including `--plaintext`, `dashboard`, `generate` / `vault generate`,
-`generate-codes` / `recovery generate-codes`, `backup create`, `backup rotate`, `list` / `vault list`,
-`search` / `vault search`, as `psamvault` or `pv`, plus `cat` or `type` of a `.psamvault` path). That
-list is a convenience, not the boundary. `site-list`, `ak-list`, `note-list`, `ak list`, and
-`note list` are not on it. URLs in the command that target loopback, private, or link-local addresses
-are rejected, and so is any http(s) URL outside the entry's site, its service hosts, or `allow_hosts`.
+`note-get` / `note get`, `export` including `--plaintext`, `dashboard`, `generate` / `vault
+generate`, `generate-codes` / `recovery generate-codes`, `backup create`, `backup rotate`, `list` /
+`vault list`, `search` / `vault search`, as `psamvault` or `pv`, plus `cat` or `type` of a
+`.psamvault` path). That list is a convenience, not the boundary. `site-list`, `ak-list`,
+`note-list`, `ak list`, and `note list` are not on it. URLs in the command that target loopback,
+private, or link-local addresses are rejected in every mode. An http(s) URL outside the entry's
+site, its service hosts, or `allow_hosts` adds a `warning`, or is rejected under `enforce`.
 
 ---
 

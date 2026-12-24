@@ -71,21 +71,22 @@ See [`list_api_keys`](./reference/tools.md#list_api_keys).
 
 ### HTTP calls with credentials (`use_credential`)
 
-**What it is.** Makes an authenticated HTTP request using a credential stored in psamvault. The lookup
-checks API key entries first, then vault (site password) entries. A site password is sent only to that
-site's registrable domain and its subdomains. An API key is sent only to its service's hosts (a
-bundled verify recipe, or a hostname in the service, the service hint, or the key name) or to a host a
-human listed for that entry in `~/.psamvault/policy.json`. Any other host is refused, including a
-redirect that leaves an allowed host, and an API key with no known service host is refused until a
-human allows one. Loopback and private addresses stay blocked. The response is what comes back, with
-the secret scrubbed out of the body and headers. That scrub is defence in depth; the host check is the
-boundary. Supported injection modes: `bearer_token`, `api_key_header`, and `basic_auth`. The `fields`
-parameter returns only the response keys you need.
+**What it is.** Makes an authenticated HTTP request using a credential stored in psamvault. The
+lookup checks API key entries first, then vault (site password) entries. A site password belongs on
+that site's registrable domain and its subdomains. An API key belongs on its service's hosts (a
+bundled verify recipe, or a hostname in the service, the service hint, or the key name) or on a host
+a human listed for that entry in `~/.psamvault/policy.json`. For any other host, `enforce` refuses
+the call. Every other `mcp_use` mode, including the default, makes the request and adds a `warning`
+that names the command to allow the host. A redirect never carries the secret to another site that is not listed.
+Loopback and private addresses stay blocked. The response is what comes back, with the secret
+scrubbed out of the body and headers. That scrub is defence in depth; the host check is the boundary
+under `enforce`. Supported injection modes: `bearer_token`, `api_key_header`, and `basic_auth`. The
+`fields` parameter returns only the response keys you need.
 
-**When to reach for it.** When the API host is that entry's own site or the key's service — "check my
-GitHub profile", "get my top 10 starred repos". Do not use it to send a stored secret to an unrelated
-host. That call is refused, and the error tells the user how to allow the host by editing the policy
-file. There is no MCP parameter that grants a host.
+**When to reach for it.** When the API host is that entry's own site or the key's service — "check
+my GitHub profile", "get my top 10 starred repos". Do not use it to send a stored secret to an
+unrelated host. The result tells the user how to allow a host that is really theirs. There is no MCP
+parameter that grants a host.
 
 Guide: [Credential injection](./guides/credential-injection.md). Tool:
 [`use_credential`](./reference/tools.md#use_credential).
@@ -94,14 +95,14 @@ Guide: [Credential injection](./guides/credential-injection.md). Tool:
 
 **What it is.** Runs a shell command with a credential injected as an environment variable or stdin
 pipe. Use it for a CLI that reads a token from the environment or stdin. Every `http(s)` URL written
-in the command is checked the same way as `use_credential`; a URL on any other host is refused before
-the command runs. A command with no URL is not host-checked, because the destination is not in the
-command. Stdout and stderr are scrubbed of the raw secret, its reversed text, its 8-character prefix,
-and the common encodings (base64, urlsafe base64, URL-encoding, hex, and the basic-auth blob).
-Scrubbing is defence in depth, not a boundary. The child is always started with `PSAMVAULT_AGENT=1`,
-which `extra_env` cannot override, so the psamvault CLI reveal gate refuses a reveal of a different
-secret. Obvious dump spellings are refused first. That list is a convenience, not the boundary. Full
-isolation needs a separate OS user.
+in the command is checked the same way as `use_credential`; a URL on any other host gets a warning,
+or is refused before the command runs under `enforce`. A command with no URL is not host-checked,
+because the destination is not in the command. Stdout and stderr are scrubbed of the raw secret, its
+reversed text, its 8-character prefix, and the common encodings (base64, urlsafe base64,
+URL-encoding, hex, and the basic-auth blob). Scrubbing is defence in depth, not a boundary. The
+child is always started with `PSAMVAULT_AGENT=1`, which `extra_env` cannot override, so the
+psamvault CLI reveal gate refuses a reveal of a different secret. Obvious dump spellings are refused
+first. That list is a convenience, not the boundary. Full isolation needs a separate OS user.
 
 **When to reach for it.** For `twine upload`, `git push`, `docker login`, `npm publish`, `pip install`
 against a private repo, or any CLI that needs an API key or password and that you would otherwise have

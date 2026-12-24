@@ -19,11 +19,12 @@ push to a private repo, log into a website, call an authenticated API. The obvio
 agent reads the secret, then pastes it into a command — puts the plaintext into the agent's context
 window, where it can be echoed in a prompt, written into a transcript, or sent to a model provider.
 
-psamvault-mcp inverts that. The credential is decrypted locally by the MCP server and injected into a
-subprocess, an HTTP request, or a browser login. A stored secret is sent only to that entry's own site
-or the API key's service (or a host a human has allowed); the response or command output is then
-scrubbed of the secret and its common encodings. The host check is the boundary. Scrubbing is defence
-in depth, not a promise that no encoding can ever come back.
+psamvault-mcp inverts that. The credential is decrypted locally by the MCP server and injected into
+a subprocess, an HTTP request, or a browser login. A stored secret belongs on that entry's own site
+or the API key's service, or a host a human has allowed. Another host gets a warning, or is refused
+when `mcp_use` is `enforce`. The response or command output is then scrubbed of the secret and its
+common encodings. The host check is the boundary under `enforce`. Scrubbing is defence in depth, not
+a promise that no encoding can ever come back.
 
 ## How it works
 
@@ -35,9 +36,10 @@ The CLI did all the derivation work (HMAC → PBKDF2 → AES-GCM-decrypt → VEK
 The credential value is not a tool result. Concretely:
 
 - `browser_login` fills credentials inside a browser — you never see them.
-- `use_credential` injects a credential into an HTTP request to that entry's own site or the API key's
-  service, and returns the response after scrubbing the secret out of the body and headers. A request
-  to any other host is refused. The host check is the boundary; the scrub is defence in depth.
+- `use_credential` injects a credential into an HTTP request to that entry's own site or the API
+  key's service, and returns the response after scrubbing the secret out of the body and headers. A
+  request to any other host gets a warning, or is refused under `enforce`. The host check is the
+  boundary under `enforce`; the scrub is defence in depth.
 - `get_username_for_site` only returns the username, never the password.
 - `list_vault_sites` only returns site names and username hints.
 - `export_key_to_mcp_config` writes the key into an agent MCP config file — only a summary (paths,
@@ -45,10 +47,11 @@ The credential value is not a tool result. Concretely:
 - `export_key_to_env_file` writes the key into an agent `.env` as an environment variable — only a
   summary (path, line, action, backup) comes back to you, never the value.
 - `verify_api_key` returns pass/fail + status only — never the key.
-- `run_with_credential` runs a subprocess with the credential injected. `http(s)` URLs in the command
-  are limited to the same hosts as `use_credential`. Stdout and stderr are scrubbed of the secret and
-  its common encodings, including the reversed text. That scrub is defence in depth: a command with no
-  URL is not host-checked, and an encoding the scrubber does not know can still appear.
+- `run_with_credential` runs a subprocess with the credential injected. `http(s)` URLs in the
+  command are checked against the same hosts as `use_credential`. Stdout and stderr are scrubbed of
+  the secret and its common encodings, including the reversed text. That scrub is defence in depth:
+  a command with no URL is not host-checked, and an encoding the scrubber does not know can still
+  appear.
 
 ### The three flows
 
@@ -56,14 +59,16 @@ Browser login (`browser_login`) — when an AI agent needs to log you into a web
 a real Chromium browser, navigates to the site, and fills in the credentials directly inside that
 browser process. The agent never sees the credentials; it only sees whether the login succeeded.
 
-API credential flow (`use_credential`) — first `mcp_use` decides whether this tool may use the secret (`audit` records and allows, `enforce` requires `allow_tools` and may ask, `off` does not consult the list). On an allow, psamvault decrypts the credential locally and sends it only
-to that entry's own site (a site password: the registrable domain and its subdomains) or to the API
-key's service hosts, or to a host a human has listed for the entry in `~/.psamvault/policy.json`.
-Anything else is refused, including a redirect off an allowed host. An API key with no known service
-host is refused until a human allows one. The response comes back with the secret scrubbed out.
-Supported injection modes: `bearer_token` (`Authorization: Bearer ***`), `api_key_header`
-(`<header_name>: <value>`), and `basic_auth` (`Authorization: Basic ***`). `target_url` must be an
-absolute `http` or `https` URL.
+API credential flow (`use_credential`) — first `mcp_use` decides whether this tool may use the
+secret (`audit` records and allows, `enforce` requires `allow_tools` and may ask, `off` does not
+consult the list). On an allow, psamvault decrypts the credential locally and checks the host: it
+should go to that entry's own site (a site password: the registrable domain and its subdomains),
+to the API key's service hosts, or to a host a human has listed for the entry in
+`~/.psamvault/policy.json`. Under `enforce` anything else is refused. In the other modes the request
+is made and the result says which command allows the host. A redirect never carries
+the secret to another site that is not listed. The response comes back with the secret scrubbed out. Supported injection modes:
+`bearer_token` (`Authorization: Bearer ***`), `api_key_header` (`<header_name>: <value>`), and
+`basic_auth` (`Authorization: Basic ***`). `target_url` must be an absolute `http` or `https` URL.
 
 CLI command flow (`run_with_credential`) — psamvault decrypts the credential locally and spawns the
 subprocess with it injected as an env var (or piped via stdin). Every `http(s)` URL in the command is

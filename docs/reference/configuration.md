@@ -190,8 +190,9 @@ PSAMVAULT_API_URL=https://your-backend.example.com
 
 ## Destination allow list
 
-`use_credential` and `run_with_credential` send a stored secret only to hosts that entry already owns,
-plus hosts a human has allowed for it. The allow-list is not an MCP argument. It is a key in the CLI
+`use_credential` and `run_with_credential` check each host against the ones that entry already owns,
+plus hosts a human has allowed for it. On any other host, `mcp_use` `enforce` refuses the call. Every
+other mode, including the default, lets it through and adds a `warning` to the result. The allow-list is not an MCP argument. It is a key in the CLI
 policy file, which this server only reads:
 
 ```json
@@ -212,16 +213,16 @@ policy file, which this server only reads:
 | File | `~/.psamvault/policy.json`, mode `0600`. The same file the psamvault CLI uses for reveal policy. |
 | `entries` | Map of entry name → object. Matched against the name the caller passed, the stored name, and the leaf (the last `/` segment). |
 | `allow_hosts` | Hosts that entry may also receive the secret. One host, or a leading `*.` meaning that domain and its subdomains (`*.ghcr.io` allows `ghcr.io` and `uploads.ghcr.io`). A URL is accepted and the hostname is used. |
-| Who writes it | A human, in an editor, outside the agent. No MCP tool writes this file, and no tool parameter grants a host. |
+| Who writes it | A human, with `psamvault policy allow-host` or an editor, outside the agent. No MCP tool writes this file, and no tool parameter grants a host. |
 | What it does not do | It does not override the loopback / private-address block. `allow_commands` and `allow_inject` from the agent-safe vault plan are not enforced. |
 
 What is allowed without this file:
 
 - A **site password** may go to the registrable domain of its site name or login URL, and to subdomains of that domain. A name that is not a hostname and has no login URL has no implicit host.
 - An **API key** may go to hosts its service already names: a bundled verify recipe (`github`, `render`, `openrouter`, `tavily`) matched from the service, the service hint, or the key name, or a hostname written in those fields, including that host's registrable domain and subdomains.
-- An API key with no recipe and no hostname has **no known service host**. Every target is refused until a human adds one here. The error says "no known service host".
+- An API key with no recipe and no hostname has **no known service host**. Every target is a warning, or a refusal under `enforce`, until a human adds one here.
 
-A missing file allows nothing extra. A file that is not valid JSON allows nothing extra, and the refusal says the file was not applied. `allow_entries` in that file is the reveal allow-list, not a list of destination hosts.
+A missing file allows nothing extra. A file that is not valid JSON allows nothing extra, and the warning says the file was not applied. `allow_entries` in that file is the reveal allow-list, not a list of destination hosts.
 
 A human edits the host list with `psamvault policy allow-host`, `psamvault policy remove-host`, and `psamvault policy hosts`. Those commands are human-only. This server still only reads the file. There is no MCP parameter that grants a host.
 

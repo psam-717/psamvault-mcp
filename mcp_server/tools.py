@@ -41,13 +41,14 @@ import base64
 import ipaddress
 import json
 import re
+import socket
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 import httpx
 
 from mcp_server import api_client, config_targets, egress
-from mcp_server.redact import redact_obj, redact_text
+from mcp_server.redact import redact_obj, redact_text, redact_url
 from mcp_server import verify as verify_executor
 from mcp_server import verify_recipes
 from mcp_server.crypto import decrypt_credentials, decrypt_api_key
@@ -62,13 +63,16 @@ from mcp_server.session import (
 
 # Private / loopback IP blocks blocked as SSRF protection
 _PRIVATE_IP_BLOCKS = [
+    ipaddress.ip_network("0.0.0.0/8"),
     ipaddress.ip_network("127.0.0.0/8"),
     ipaddress.ip_network("10.0.0.0/8"),
     ipaddress.ip_network("172.16.0.0/12"),
     ipaddress.ip_network("192.168.0.0/16"),
     ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("::/128"),
     ipaddress.ip_network("::1/128"),
     ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
 ]
 
 # Response headers that must never reach the agent context
@@ -81,6 +85,22 @@ _SENSITIVE_RESPONSE_HEADERS = frozenset({
 })
 
 
+def _as_ip(hostname: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """The address a connection to ``hostname`` would use, when it spells one.
+
+    Sockets accept more spellings than ``ipaddress`` does: ``127.1``, ``2130706433``
+    and ``0x7f.0.0.1`` are all 127.0.0.1, and so is ``::ffff:127.0.0.1``.
+    """
+    try:
+        addr = ipaddress.ip_address(hostname.split("%", 1)[0])
+    except ValueError:
+        try:
+            addr = ipaddress.IPv4Address(socket.inet_aton(hostname))
+        except (OSError, ValueError):
+            return None
+    return getattr(addr, "ipv4_mapped", None) or addr
+
+
 def _reject_internal_target(url: str) -> str | None:
     """Return an error message if *url* targets a loopback or private IP.
 
@@ -90,21 +110,25 @@ def _reject_internal_target(url: str) -> str | None:
     cannot make the server send authenticated requests to internal services.
 
     Hostname literals (``localhost``, ``*.local``, ``*.internal``) are
-    blocked immediately.  IP literals are checked against well-known
-    private and link-local ranges.
+    blocked immediately, and so is any name under ``.localhost``.  IP
+    literals are checked against well-known private and link-local ranges.
+    A public name is not resolved, so one whose DNS record points at a
+    private address is not caught here.
     """
     parsed = urlparse(url)
-    hostname = (parsed.hostname or "").strip()
+    # The normalised host: ``127。0。0。1`` is an address once it is normalised.
+    hostname = egress.destination(url) or (parsed.hostname or "").strip()
 
     if not hostname:
         return "target_url has no hostname"
 
-    lower = hostname.lower()
+    # ``localhost.`` is ``localhost``: the trailing dot only marks a full name.
+    lower = hostname.lower().rstrip(".")
 
     # --- Block known internal-only hostnames ---
     if lower in ("localhost", "localhost.localdomain",
                  "127.0.0.1", "::1", "0.0.0.0",
-                 "[::1]"):
+                 "[::1]") or lower.endswith(".localhost"):
         return (
             f"target_url host '{hostname}' is a loopback address — "
             "SSRF protection blocked the request"
@@ -117,10 +141,7 @@ def _reject_internal_target(url: str) -> str | None:
         )
 
     # --- If the hostname is a literal IP, check against private blocks ---
-    try:
-        addr = ipaddress.ip_address(hostname)
-    except ValueError:
-        addr = None
+    addr = _as_ip(lower)
 
     if addr is not None:
         for block in _PRIVATE_IP_BLOCKS:
@@ -185,38 +206,15 @@ def _binding_kwargs(
     }
 
 
-def _hop_blocked(url: str, previous: str | None, assess) -> dict | None:
-    """SSRF, then destination binding, for one request URL.
+def _url_blocked(url: str) -> str | None:
+    """Why no mode sends a secret to ``url``: no usable host, or an internal address.
 
     SSRF wins over allow_hosts: a private or loopback target is refused even
-    when a human listed it. ``previous`` is set when ``url`` is a redirect.
+    when a human listed it.
     """
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or not (parsed.hostname or "").strip():
-        message = "target_url must be an absolute http or https URL."
-        if previous:
-            message = f"Refused to follow a redirect from {previous!r} to {url!r}. {message}"
-        return {"error": message}
-    ssrf_error = _reject_internal_target(url)
-    if ssrf_error:
-        if previous:
-            return {
-                "error": (
-                    f"Refused to follow a redirect from {previous!r} to {url!r}. {ssrf_error}"
-                )
-            }
-        return {"error": ssrf_error}
-    reason = assess(url)
-    if reason:
-        if previous:
-            return {
-                "error": (
-                    f"Refused to follow a redirect from {previous!r} to {url!r} "
-                    f"with the credential attached. {reason}"
-                )
-            }
-        return {"error": reason}
-    return None
+    if egress.destination(url) is None:
+        return "target_url must be an absolute http or https URL with a valid hostname."
+    return _reject_internal_target(url)
 
 
 logger = get_logger()
@@ -545,13 +543,15 @@ async def use_credential(
     is not a result field.
 
     The credential is looked up first in the API key entries, then in the
-    vault entries (site passwords). A site password is sent only to that
-    entry's own site. An API key is sent only to its service's hosts, or to
+    vault entries (site passwords). A site password belongs on that
+    entry's own site. An API key belongs on its service's hosts, or on
     a host a human has listed for the entry in ``~/.psamvault/policy.json``.
-    Anything else is refused. Redirects are checked the same way, one hop at
-    a time. Response bodies and headers are scrubbed of the secret and its
+    Any other host is refused when ``mcp_use`` is ``enforce``. Otherwise the
+    request is made and the result carries a ``warning``. Redirects are checked
+    one hop at a time, and the secret does not follow one to another site that
+    nobody listed. Response bodies and headers are scrubbed of the secret and its
     common encodings; that scrub is defence in depth, and the host check is
-    the boundary.
+    the boundary under `enforce`.
 
     Args:
         site_name:    Name of the credential to use (API key name or site name).
@@ -641,16 +641,12 @@ async def use_credential(
         policy = egress.load_policy()
         binding = _binding_kwargs(site_name, encrypted_entry, decrypted, entry_type)
 
-        def _assess(url: str) -> str | None:
-            return egress.refusal(url, policy=policy, **binding)
+        refuse_unlisted = egress.refuses_unlisted_hosts()
 
-        headers: dict[str, str] = {}
-        if extra_headers:
-            headers.update(extra_headers)
         if inject_as == "bearer_token":
-            headers["Authorization"] = f"Bearer {credential_value}"
+            secret_header = ("Authorization", f"Bearer {credential_value}")
         elif inject_as == "api_key_header":
-            headers[header_name] = credential_value
+            secret_header = (header_name, credential_value)
         else:
             if entry_type == "vault":
                 username = basic_username
@@ -659,7 +655,12 @@ async def use_credential(
                 username = basic_username
                 password = decrypted.get("api_key", "")
             basic = base64.b64encode(f"{username}:{password}".encode()).decode()
-            headers["Authorization"] = f"Basic {basic}"
+            secret_header = ("Authorization", f"Basic {basic}")
+        plain_headers = {
+            k: v for k, v in (extra_headers or {}).items()
+            if k.lower() != secret_header[0].lower()
+        }
+        headers = {**plain_headers, secret_header[0]: secret_header[1]}
 
         # Each hop is checked before the secret is attached to it. httpx is not
         # asked to follow redirects: a cross-host redirect would otherwise keep
@@ -670,11 +671,59 @@ async def use_credential(
         current_body = body if method in ("POST", "PUT", "PATCH") else None
         previous: str | None = None
         response = None
+        warnings: list[str] = []
+
+        def _shown(url: str) -> str:
+            # A redirect URL is the server's text, so it can echo the secret.
+            # Scrub before quoting: ``repr`` would hide a value with a backslash.
+            return repr(redact_url(url, credential_value, username=basic_username))
+
         async with httpx.AsyncClient(follow_redirects=False) as client:
             for _hop in range(_MAX_REDIRECTS + 1):
-                blocked = _hop_blocked(current, previous, _assess)
+                blocked = _url_blocked(current)
                 if blocked:
-                    return blocked
+                    if previous:
+                        blocked = (
+                            f"Refused to follow a redirect from {_shown(previous)} "
+                            f"to {_shown(current)}. {blocked}"
+                        )
+                    return {"error": redact_text(
+                        blocked, credential_value, username=basic_username
+                    )}
+                unlisted = egress.refusal(
+                    current, policy=policy, warn=not refuse_unlisted, **binding
+                )
+                if unlisted and refuse_unlisted:
+                    if previous:
+                        unlisted = (
+                            f"Refused to follow a redirect from {_shown(previous)} "
+                            f"to {_shown(current)} with the credential attached. {unlisted}"
+                        )
+                    return {"error": redact_text(
+                        unlisted, credential_value, username=basic_username
+                    )}
+                # The caller chose the first host. A redirect is the server's choice,
+                # so it does not carry the secret to another site that nobody listed.
+                leaves_site = bool(
+                    unlisted and previous and not egress.host_covered_by(
+                        egress.destination(target_url), egress.destination(current)
+                    )
+                )
+                if leaves_site and _shown(current) != repr(current):
+                    return {"error": (
+                        f"Refused to follow a redirect from {_shown(previous)}: "
+                        "the next URL contains the credential, or is escaped too many times "
+                        "to tell, and its host is not a known one."
+                    )}
+                if unlisted and headers is not plain_headers:
+                    if leaves_site:
+                        headers = plain_headers
+                        unlisted = (
+                            f"Warning: the credential was not sent to {_shown(current)}, "
+                            f"a redirect from {_shown(previous)}, because it is another site."
+                        )
+                    if unlisted not in warnings:
+                        warnings.append(unlisted)
                 response = await client.request(
                     method=current_method,
                     url=current,
@@ -728,12 +777,17 @@ async def use_credential(
                 if isinstance(item, dict)
             ]
 
-        return {
+        result = {
             "success": True,
             "status_code": response.status_code,
             "headers": visible_headers,
             "data": response_data,
         }
+        if warnings:
+            result["warning"] = redact_text(
+                "\n".join(warnings), credential_value, username=basic_username
+            )
+        return result
 
     except Exception as e:
         logger.error("use_credential failed: %s", type(e).__name__)
@@ -1005,21 +1059,27 @@ async def run_with_credential(
         # see that.
         policy = egress.load_policy()
         binding = _binding_kwargs(site_name, encrypted_entry, decrypted, entry_type)
+        refuse_unlisted = egress.refuses_unlisted_hosts()
+        warnings: list[str] = []
         _url_re = re.compile(r"https?://[^\s\"'<>|;&$`!(){}]+")
         for _match in _url_re.finditer(command):
             _url = _match.group(0)
-            _ssrf_err = _reject_internal_target(_url)
+            _ssrf_err = _url_blocked(_url)
             if _ssrf_err:
                 return {
                     "exit_code": -1,
                     "stdout": "",
                     "stderr": _ssrf_err,
                     "error": (
-                        f"Command contains a URL targeting an internal address: "
+                        f"Command contains a URL that is never allowed: "
                         f"'{_url[:80]}'. {_ssrf_err}"
                     ),
                 }
-            _dest = egress.refusal(_url, policy=policy, **binding)
+            _dest = egress.refusal(_url, policy=policy, warn=not refuse_unlisted, **binding)
+            if _dest and not refuse_unlisted:
+                if _dest not in warnings:
+                    warnings.append(_dest)
+                continue
             if _dest:
                 return {
                     "exit_code": -1,
@@ -1043,6 +1103,8 @@ async def run_with_credential(
             timeout=timeout,
             username=basic_username,
         )
+        if warnings:
+            result["warning"] = "\n".join(warnings)
         return result
 
     except Exception as e:
