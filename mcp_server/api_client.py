@@ -3,7 +3,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from mcp_server.session import get_refresh_token, update_tokens
+from mcp_server.session import get_refresh_token, get_vek, update_tokens
 
 _BASE_URL_RAW = os.getenv("PSAMVAULT_API_URL", "https://psam-vault-backend.onrender.com")
 _parsed = urlparse(_BASE_URL_RAW)
@@ -20,6 +20,10 @@ def _auth_headers(access_token: str) -> dict:
 
 class VaultConflictError(RuntimeError):
     """POST /vault returned 409. The existing entry was not overwritten."""
+
+
+class VaultKeyReplacedError(RuntimeError):
+    """``psamvault rotate-key`` ran since the entry was encrypted, so nobody could open it."""
 
 
 def _handle_error(response: httpx.Response) -> None:
@@ -46,11 +50,14 @@ async def _refresh_access_token(refresh_token: str) -> tuple[str, str]:
     return data["access_token"], data["refresh_token"]
 
 
-async def _refresh_and_retry(retry_fn):
+async def _refresh_and_retry(retry_fn, sealed_with: bytes | None = None):
     """
     Refresh the access token using the stored refresh token, persist both
     new tokens to the OS keychain, then retry the original request.
     Raises RuntimeError if the refresh itself fails (session truly expired).
+
+    ``sealed_with`` is the vault key a new entry was encrypted with. The session read again here may
+    belong to a newer key, and the server cannot tell the difference.
     """
     try:
         refresh_token = get_refresh_token()
@@ -66,11 +73,13 @@ async def _refresh_and_retry(retry_fn):
                 raise
             new_access, new_refresh = await _refresh_access_token(rotated)
         update_tokens(new_access, new_refresh)
+        if sealed_with is not None and get_vek() != sealed_with:
+            raise VaultKeyReplacedError("The vault key was replaced. Nothing was stored. Try again.")
         result = await retry_fn(new_access)
         if result is None:
             raise RuntimeError("Server returned 401 after token refresh.")
         return result
-    except VaultConflictError:
+    except (VaultConflictError, VaultKeyReplacedError):
         raise
     except Exception as e:
         raise RuntimeError(
@@ -314,12 +323,13 @@ async def add_api_key_entry(
     access_token: str,
     name: str,
     service_hint: str,
+    vek: bytes,
     **sealed,
 ) -> dict:
     """
     POST /apikeys — store a new encrypted API key entry.
 
-    ``sealed`` is what ``entries.seal`` returned.
+    ``sealed`` is what ``entries.seal`` returned for ``vek``.
     The server never sees the plaintext key value.
     """
     async def _call(token: str):
@@ -341,7 +351,7 @@ async def add_api_key_entry(
 
     result = await _call(access_token)
     if result is None:
-        return await _refresh_and_retry(_call)
+        return await _refresh_and_retry(_call, sealed_with=vek)
     return result
 
 
@@ -349,12 +359,14 @@ async def add_vault_entry(
     access_token: str,
     site_name: str,
     login_url: str | None = None,
+    *,
+    vek: bytes,
     **sealed,
 ) -> dict:
     """
     POST /vault — store a new encrypted site entry.
 
-    ``sealed`` is what ``entries.seal`` returned. The server never sees the
+    ``sealed`` is what ``entries.seal`` returned for ``vek``. The server never sees the
     password or the username. A 409 raises
     :class:`VaultConflictError` and does not retry as an update: this function
     never calls PUT.
@@ -376,7 +388,7 @@ async def add_vault_entry(
 
     result = await _call(access_token)
     if result is None:
-        return await _refresh_and_retry(_call)
+        return await _refresh_and_retry(_call, sealed_with=vek)
     return result
 
 

@@ -963,7 +963,8 @@ async def scan_and_protect(
                     "notes": f"Auto-captured from {candidate['file']} at line {candidate['index'] + 1}",
                 })
                 await ac.add_api_key_entry(
-                    access_token=access_token, name=vault_name, service_hint=service_hint, **sealed
+                    access_token=access_token, name=vault_name, service_hint=service_hint, vek=vek,
+                    **sealed,
                 )
 
                 # Replace in .env file
@@ -1799,7 +1800,9 @@ async def generate_and_store_password(
             vek, access_token, get_auth_version(), VAULT, site_name,
             {"username": stored_username, "password": password, "notes": stored_notes},
         )
-        await api_client.add_vault_entry(access_token=access_token, site_name=site_name, **sealed)
+        await api_client.add_vault_entry(
+            access_token=access_token, site_name=site_name, vek=vek, **sealed
+        )
     except VaultConflictError:
         return _conflict(site_name)
     except Exception as exc:

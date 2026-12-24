@@ -27,6 +27,7 @@ writes what that version stores.
 - feat(credentials): for a version 2 entry only the login URL sealed inside counts as the site's address, and only the sealed service name as an API key's service. The readable copies beside the entry are the server's word, and could have sent a secret to another host.
 - feat(vault): `list_vault_sites` and `check_credential_exists` read the username from the encrypted entry, and `list_vault_sites` returns every site instead of the first 50.
 - feat(vault): `generate_and_store_password` no longer sends a readable copy of the username.
+- fix(vault): `generate_and_store_password` and `scan_and_protect` store nothing when the vault key was replaced between encrypting an entry and sending it. psamvault 0.10 adds `psamvault rotate-key`, and an entry under the old key could not be opened by anyone.
 
 ### Tests
 
