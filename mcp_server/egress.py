@@ -54,6 +54,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
+import httpx
+
 from mcp_server import mcp_use, verify_recipes
 from mcp_server import policy as mcp_policy
 from mcp_server.public_suffix import registrable_domain
@@ -305,14 +307,21 @@ def _roots(hosts: list[str]) -> str:
 
 
 def destination(url: str) -> str | None:
-    """The host an http(s) ``url`` names, normalised. None when it has no usable one."""
+    """The host an http(s) ``url`` names, normalised. None when it has no usable one.
+
+    A name with non-ASCII characters is read by httpx, which sends the request, so
+    the host that is checked is the host that is contacted: ``127。0。0。1`` is
+    127.0.0.1, and ``straße.de`` is not ``strasse.de``.
+    """
     try:
         parsed = urlparse(url)
         host = (parsed.hostname or "").strip(".").lower()
         if parsed.scheme not in ("http", "https") or not host:
             return None
+        if not host.isascii():
+            return httpx.URL(url).raw_host.decode("ascii").strip(".").lower() or None
         return host.encode("idna").decode("ascii") if ":" not in host else host
-    except (UnicodeError, ValueError):
+    except (UnicodeError, ValueError, httpx.InvalidURL):
         return None
 
 
