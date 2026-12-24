@@ -45,10 +45,10 @@ Tools are grouped into three categories. Always start in **Entry & Orientation**
 | **`export_key_to_env_file`** | Exports a vault API key into an agent's `.env` as an environment variable (default `HERMES_HOME/.env`) — updates in place, backs up, auto-verifies |
 | **`verify_api_key`** | Verifies a stored API key is valid against its provider's API — returns status, provider, and verification result |
 
-> **Breaking in v0.5.6:** an API key is sent only to hosts tied to that key, and a site password only to
-> its own site. GitHub, OpenRouter, Render and Tavily keys work as before. For any other key, a human
-> allows the host once, before or after upgrading: `psamvault policy allow-host <entry> <host>`
-> (psamvault 0.8.0 or later). The [changelog](CHANGELOG.md) lists the other calls that are now refused.
+> **Changed in v0.5.6:** a call that sends a secret to a host psamvault cannot tie to it still works, and
+> the result now has a `warning`. GitHub, OpenRouter, Render and Tavily keys are known. For any other
+> key, a human allows the host once: `psamvault policy allow-host <entry> <host>` (psamvault 0.8.0 or
+> later). A later release will refuse the hosts nobody allowed. See the [changelog](CHANGELOG.md).
 >
 > **New in v0.5.6:** `generate_and_store_password` — store a new site password without ever seeing it.
 
