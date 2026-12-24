@@ -495,7 +495,7 @@ TOOL_DEFINITIONS = [
             "Do not send a secret anywhere else. "
             "For any other host, mcp_use enforce refuses the call; every other mode, including the default, "
             "makes it and adds a warning to the result. Tell the user what the warning says. "
-            "A redirect to another site never carries the secret. "
+            "A redirect never carries the secret to another site that is not listed. "
             "Loopback and private addresses stay blocked, and allow_hosts cannot override that block. "
             "target_url must be an absolute http or https URL.\n\n"
             "A human allows a host with `psamvault policy allow-host <entry> <host>`, or in ~/.psamvault/policy.json under entries[\"<entry>\"].allow_hosts. "
