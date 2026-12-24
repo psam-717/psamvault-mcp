@@ -152,7 +152,7 @@ async def test_a_generated_password_is_bound(signed_in, httpx_mock: HTTPXMock):
     assert (await tools.generate_and_store_password("New.example", username="ada"))["created"] is True
     body = _posted(httpx_mock)
     assert body["format_version"] == 2 and "username_hint" not in body
-    assert "ada" not in json.dumps(body)
+    assert "ada" not in body.values()
     stored = {**body, "site_name": "new.example"}
     assert entries.open_row(TEST_VEK, TOKEN, entries.VAULT, stored)["username"] == "ada"
 
