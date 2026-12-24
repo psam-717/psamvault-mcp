@@ -657,7 +657,7 @@ async def test_a_command_url_to_an_unlisted_host_runs_with_a_warning(
 @pytest.mark.parametrize(
     "host",
     [
-        "localhost.", "127.0.0.1.", "127.1", "2130706433", "0x7f.0.0.1", "0.0.0.0", "10.1",
+        "localhost.", "foo.localhost", "127.0.0.1.", "127.1", "2130706433", "0x7f.0.0.1", "0.0.0.0", "10.1",
         "[::ffff:127.0.0.1]", "[::ffff:10.0.0.1]", "[::]", "[fe80::1]", "printer.local.",
     ],
 )
