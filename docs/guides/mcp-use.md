@@ -60,8 +60,11 @@ psamvault policy mcp-use enforce
 ```
 
 `psamvault policy mcp-use` with no mode prints the current mode, and the planned-flip sentence when
-the key is absent. Granting a tool does not change `mcp_use`. `allow_hosts` still answers a
-different question: where a secret may be sent, after this check has allowed the tool to use it.
+the key is absent. Granting a tool does not change `mcp_use`. `allow_hosts` answers a
+different question: where a secret may be sent, after this check has allowed the tool to use it. The
+mode decides what a host outside that list does. `enforce` refuses it. `audit` and `off` let the call
+through and add a `warning` to the result with the `psamvault policy allow-host` command to run, so
+allow the hosts your agents use before you turn `enforce` on.
 
 Every gated call appends one row to `~/.psamvault/audit.jsonl` before decryption. The shape is in
 [Configuration](../reference/configuration.md#audit-trail). A failure to write the row does not fail
