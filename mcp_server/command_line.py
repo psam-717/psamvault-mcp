@@ -573,8 +573,10 @@ def _launched(words: list[Word], variables: Mapping[str, str]) -> tuple[list[Wor
             text = spelled(rest[index], variables)
             # Only -i, -0 and -v can stand before the S. In ``-uPATHS`` it is part of a name.
             if launcher == "env" and re.match(r"-[i0v]*S|--s", text):
+                # What follows the S is the text to split, not more options.
                 splits = True
-            if _takes_next_word(text, valued):
+                index += 1
+            elif _takes_next_word(text, valued):
                 index += 2
             elif text.startswith("-") or is_assignment(rest[index]):
                 index += 1
