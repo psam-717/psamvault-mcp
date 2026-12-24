@@ -110,8 +110,10 @@ def _reject_internal_target(url: str) -> str | None:
     cannot make the server send authenticated requests to internal services.
 
     Hostname literals (``localhost``, ``*.local``, ``*.internal``) are
-    blocked immediately.  IP literals are checked against well-known
-    private and link-local ranges.
+    blocked immediately, and so is any name under ``.localhost``.  IP
+    literals are checked against well-known private and link-local ranges.
+    A public name is not resolved, so one whose DNS record points at a
+    private address is not caught here.
     """
     parsed = urlparse(url)
     hostname = (parsed.hostname or "").strip()
@@ -125,7 +127,7 @@ def _reject_internal_target(url: str) -> str | None:
     # --- Block known internal-only hostnames ---
     if lower in ("localhost", "localhost.localdomain",
                  "127.0.0.1", "::1", "0.0.0.0",
-                 "[::1]"):
+                 "[::1]") or lower.endswith(".localhost"):
         return (
             f"target_url host '{hostname}' is a loopback address — "
             "SSRF protection blocked the request"

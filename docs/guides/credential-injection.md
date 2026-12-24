@@ -238,7 +238,8 @@ Scrubbing the response is not a substitute for either.
   it leads to another site. A redirect to a loopback or private address is always refused. At most 5
   redirects are followed. `http` to an allowed public host is still accepted; only the host is bound.
 - **SSRF.** Loopback, private, link-local, and `.local` / `.internal` targets are still refused, and
-  `allow_hosts` cannot override that.
+  `allow_hosts` cannot override that. A public name is not looked up first, so one whose DNS record
+  points at a private address is not caught.
 
 The response is parsed as JSON where possible (falling back to text). Sensitive response headers —
 `set-cookie`, `authorization`, `www-authenticate`, `proxy-authenticate`, `set-cookie2` — are stripped,
