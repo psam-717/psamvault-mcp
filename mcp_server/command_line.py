@@ -533,7 +533,7 @@ def _tilde_part(word: Word, *, prefix: bool = False) -> str:
 # Programs that start the program named after their own options: the options that
 # take the next word, then how many words come before that program.
 _LAUNCHERS: dict[str, tuple[frozenset[str], int]] = {
-    "env": (frozenset({"-u", "--unset", "-C", "--chdir"}), 0),
+    "env": (frozenset({"-u", "--unset", "-C", "--chdir", "-a", "--argv0", "-P"}), 0),
     "timeout": (frozenset({"-k", "--kill-after", "-s", "--signal"}), 1),
     "nohup": (frozenset(), 0),
     "nice": (frozenset({"-n", "--adjustment"}), 0),
@@ -571,9 +571,10 @@ def _launched(words: list[Word], variables: Mapping[str, str]) -> tuple[list[Wor
         index = 1
         while index < len(rest):
             text = spelled(rest[index], variables)
-            if launcher == "env" and re.match(r"-[A-Za-z0-9]*S|--s", text):
+            # Only -i, -0 and -v can stand before the S. In ``-uPATHS`` it is part of a name.
+            if launcher == "env" and re.match(r"-[i0v]*S|--s", text):
                 splits = True
-            if text in valued:
+            if _takes_next_word(text, valued):
                 index += 2
             elif text.startswith("-") or is_assignment(rest[index]):
                 index += 1
@@ -581,6 +582,16 @@ def _launched(words: list[Word], variables: Mapping[str, str]) -> tuple[list[Wor
                 break
         rest = rest[index + before:]
     return rest, splits
+
+
+def _takes_next_word(option: str, valued: frozenset[str]) -> bool:
+    """Whether the value of this option is the next word: ``-u NAME``, also as ``-iu NAME``."""
+    if option in valued:
+        return True
+    if not re.fullmatch(r"-[A-Za-z0-9]{2,}", option):
+        return False
+    first = next((place for place, letter in enumerate(option) if f"-{letter}" in valued), None)
+    return first == len(option) - 1
 
 
 def spelled(word: Word, variables: Mapping[str, str]) -> str:
