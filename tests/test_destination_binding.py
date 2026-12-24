@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from urllib.parse import quote, quote_plus
@@ -552,6 +553,52 @@ async def test_a_redirect_that_echoes_the_secret_to_another_site_is_refused(
     assert secret not in result["error"]
     assert repr(secret)[1:-1] not in result["error"]
     assert not _sent_to(httpx_mock, "httpbin.org")
+
+
+@pytest.mark.parametrize(
+    "encode",
+    [
+        lambda s: re.sub("%..", lambda m: m.group().lower(), quote(s, safe="")),
+        lambda s: "".join(f"%{ord(c):02x}" for c in s),
+        lambda s: quote("".join(f"%{ord(c):02x}" for c in s)),
+    ],
+    ids=["lowercase escapes", "every character escaped", "escaped twice"],
+)
+@pytest.mark.parametrize("policy", [None, "enforce"])
+async def test_an_encoded_secret_in_a_redirect_is_found(
+    mock_tool_deps, httpx_mock: HTTPXMock, encode, policy
+):
+    secret = "k/7f3a9c+LEAK=CHECK"
+    if policy:
+        _enforce("gh-prod")
+    _mock_api_key(httpx_mock, "gh-prod", service="github", api_key=secret)
+    httpx_mock.add_response(
+        url="https://api.github.com/start",
+        status_code=302,
+        headers={"Location": f"https://httpbin.org/get?echo={encode(secret)}"},
+    )
+
+    result = await tools.use_credential("gh-prod", "https://api.github.com/start")
+
+    assert "Refused to follow a redirect" in result["error"]
+    assert encode(secret) not in result["error"]
+    assert not _sent_to(httpx_mock, "httpbin.org")
+
+
+@pytest.mark.parametrize("host", ["my_app.example.com", "intranet"])
+async def test_a_redirect_on_one_unusual_host_keeps_the_secret(
+    mock_tool_deps, httpx_mock: HTTPXMock, host
+):
+    _mock_api_key(httpx_mock, "openai-prod", service="OpenAI", api_key=API_KEY)
+    httpx_mock.add_response(
+        url=f"https://{host}/a", status_code=302, headers={"Location": "/b"}
+    )
+    httpx_mock.add_response(url=f"https://{host}/b", json={"ok": True})
+
+    result = await tools.use_credential("openai-prod", f"https://{host}/a")
+
+    assert result["success"] is True
+    assert [r.headers.get("authorization") for r in _sent_to(httpx_mock, host)] == [f"Bearer {API_KEY}"] * 2
 
 
 async def test_a_redirect_to_an_internal_address_does_not_repeat_the_secret(
