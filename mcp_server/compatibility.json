@@ -11,12 +11,12 @@
     {
       "mcp": "0.5.6",
       "skill": "1.9.1",
-      "breaking": true,
+      "breaking": false,
       "added": [
         "generate_and_store_password"
       ],
       "removed": [],
-      "notes": "BREAKING for some existing calls, not for tool names. use_credential, and any http(s) URL in a run_with_credential command, now send an API key only to hosts tied to that key (GitHub, OpenRouter, Render and Tavily are known, as is a hostname in the key's name or service) and a site password only to its own site. Anything else is refused until a human runs `psamvault policy allow-host <entry> <host>` (psamvault 0.8.0 or later), which can be done before upgrading. run_with_credential also refuses psamvault commands that print a secret and starts the child with PSAMVAULT_AGENT=1. Adds generate_and_store_password (14 tools): it stores a new password as ciphertext, never returns it, and refuses an existing site. Every use of a secret writes an audit row; mcp_use defaults to audit, which blocks nothing. Skill floor stays 1.9.1: the private skill does not document the new tool yet.",
+      "notes": "Adds generate_and_store_password (14 tools): it stores a new password as ciphertext, never returns it, and refuses an existing site. use_credential, and any http(s) URL in a run_with_credential command, now compare the host with the ones a secret belongs to (GitHub, OpenRouter, Render and Tavily are known, as is a hostname in the key's name or service, and a site password's own site). Any other host still works and adds a warning that names `psamvault policy allow-host <entry> <host>` (psamvault 0.8.0 or later). mcp_use enforce refuses it, and a later release will make enforce the default. A redirect to another site never carries the secret. run_with_credential refuses psamvault commands that print a secret and starts the child with PSAMVAULT_AGENT=1. Every use of a secret writes an audit row; mcp_use defaults to audit, which blocks nothing. Skill floor stays 1.9.1: the private skill does not document the new tool yet.",
       "tools": [
         "browser_login",
         "check_credential_exists",
