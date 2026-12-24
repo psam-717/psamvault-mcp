@@ -34,6 +34,8 @@ from conftest import TEST_ACCESS_TOKEN, TEST_VEK
 
 from mcp_server import api_client, tools
 
+pytestmark = pytest.mark.usefixtures("audit_policy")
+
 SECRET = "pk_live_namespaced_secret_4711"
 
 # The two shapes ``scan_and_protect`` actually writes.  The project-scoped one is what issue #47

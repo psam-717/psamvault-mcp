@@ -7,12 +7,11 @@ the server can already tie to the key — a bundled verify recipe
 the key name, or a hostname written in those fields — and to the registrable
 domain of each such host. Anything else is outside that list.
 
-What happens then follows ``mcp_use`` in the same policy file. ``enforce``
-refuses the call until a human allows the host. Any other mode, including the
-default, lets it through and returns a warning that names the host and the
-command that allows it. 0.5.5 and older checked no host at all, so refusing
-by default would stop agents that already work. The tools apply the mode; this
-module says whether a host is on the list and words both answers.
+What happens then follows ``mcp_use`` in the same policy file. ``enforce``, the
+default, refuses the call until a human allows the host. ``audit`` and ``off``
+let it through and return a warning that names the host and the command that
+allows it. The tools apply the mode; this module says whether a host is on the
+list and words both answers.
 
 The allow-list is the per-entry ``allow_hosts`` list in ``~/.psamvault/policy.json``,
 the file the psamvault CLI already uses for reveal policy (plan step 8,
@@ -40,8 +39,8 @@ block; callers check that first.
 The psamvault CLI writes ``allow_hosts`` with ``psamvault policy allow-host``.
 This module only reads the file. Tool-use policy (``mcp_use``, ``allow_tools``,
 ``ask_each_time``) is a separate read of the same file in ``mcp_server.policy``:
-a broken file allows no extra host here, and is ``mcp_use`` ``audit`` there, so
-a host outside the list is a warning.
+a broken file allows no extra host here, and is the default ``enforce`` there, so
+a host outside the list is refused.
 """
 
 from __future__ import annotations
@@ -283,10 +282,9 @@ def _how_to_allow(entry: str, host: str, policy: LoadedPolicy) -> str:
     if policy.warnings:
         note = " Policy file was not fully applied: " + "; ".join(policy.warnings) + "."
     return (
-        f"A human can allow {host!r} by adding it to ~/.psamvault/policy.json "
-        f"under entries[{entry!r}].allow_hosts and saving the file (mode 0600). "
-        f"There is no MCP tool that grants a host. "
-        f'Example: {{"entries": {{"{entry}": {{"allow_hosts": ["{host}"]}}}}}}.'
+        f"A human allows it by running `{_allow_command(entry, host)}` in a terminal "
+        "(psamvault 0.8.0 or later), which adds the host to allow_hosts in ~/.psamvault/policy.json. "
+        "There is no MCP tool that grants a host. Do not run the command yourself."
         + note
     )
 
@@ -305,8 +303,8 @@ def _warning(what: str, entry: str, host: str, anchors: list[str], policy: Loade
         note = " Policy file was not fully applied: " + "; ".join(policy.warnings) + "."
     return (
         f"Warning: {host!r} is not a known host for the {what} {entry!r} ({known}). "
-        "It was allowed this time. When mcp_use is not set, psamvault-mcp 0.7.0 will refuse it "
-        f"until a human runs `{_allow_command(entry, host)}` (psamvault 0.8.0 or later). "
+        "It was allowed because mcp_use is not enforce. A human lists it with "
+        f"`{_allow_command(entry, host)}` (psamvault 0.8.0 or later). "
         "Tell the user. There is no MCP tool that allows a host." + note
     )
 

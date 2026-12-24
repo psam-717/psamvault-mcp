@@ -18,15 +18,10 @@ from conftest import TEST_ACCESS_TOKEN, TEST_CREDS, TEST_SITE, TEST_VEK
 from mcp_server import api_client, tools
 
 
-def _echo(var: str) -> str:
-    """A command that prints an env var, using the syntax of the shell behind ``shell=True`` here.
-
-    ``echo %VAR%`` is cmd.exe; POSIX sh needs ``echo "$VAR"``. Two ways the Windows-only form lied on
-    Linux: it printed the literal text (no expansion), and once quoted it the fix was still wrong —
-    an unquoted ``$VAR`` is word-split AND glob-expanded, so a value containing a wildcard listed the
-    working directory instead of printing the value. Quote it.
-    """
-    return f"echo %{var}%" if _os.name == "nt" else f'echo "${var}"'
+def _echo(*names: str) -> str:
+    """A command that prints env vars. The same on every platform, because no shell reads it."""
+    code = "; ".join(f"print(os.environ['{name}'])" for name in names)
+    return f'"{_sys.executable}" -c "import os; {code}"'
 
 
 def _allow_host(entry: str, host: str) -> None:
@@ -605,6 +600,7 @@ class TestUseCredential:
 # ── run_with_credential ────────────────────────────────────────────────────────
 
 
+@pytest.mark.usefixtures("audit_policy")
 class TestRunWithCredential:
     """Tests for run_with_credential — command execution with credential injection."""
 
@@ -647,7 +643,7 @@ class TestRunWithCredential:
 
         result = await tools.run_with_credential(
             site_name="testpypi",
-            command=f"{_echo('TWINE_USERNAME')} && {_echo('TWINE_PASSWORD')}",
+            command=_echo("TWINE_USERNAME", "TWINE_PASSWORD"),
             inject_as="env",
             env_var_name="TWINE_PASSWORD",
         )
@@ -688,7 +684,7 @@ class TestRunWithCredential:
 
         result = await tools.run_with_credential(
             site_name="dockerhub",
-            command="cat && echo '---stdin received---'",
+            command=f"\"{_sys.executable}\" -c \"import sys; print(sys.stdin.read(), 'stdin received')\"",
             inject_as="stdin",
         )
 

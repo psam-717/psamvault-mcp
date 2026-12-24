@@ -7,16 +7,16 @@ and one JSONL row in ``~/.psamvault/audit.jsonl``. Keep ``decide``,
 
 ``mcp_use`` (top-level string):
 
-* ``audit`` (default when the key is absent) — grace. An unlisted tool is
-  allowed and the audit reason is ``not-listed``. Existing installs keep
-  working when the MCP starts writing rows.
-* ``enforce`` — a tool not in ``entries.<name>.allow_tools`` is refused.
-  A human turns this on with ``psamvault policy mcp-use enforce``.
+* ``enforce`` (default) — a tool not in ``entries.<name>.allow_tools`` is
+  refused. When no mode is set, :data:`STARTER_TOOLS` are allowed for every
+  entry as well. A human who writes ``enforce`` gets only the list.
+* ``audit`` — an unlisted tool is allowed and the audit reason is
+  ``not-listed``. ``psamvault policy mcp-use audit`` turns this on.
 * ``off`` — the tool list and ``ask_each_time`` are not consulted. The use
   is still audited, reason ``mcp-use-off``.
 
-An unrecognised ``mcp_use`` is ``audit`` plus a warning. Enforcing on a typo
-would refuse every tool.
+An unrecognised ``mcp_use``, and a file that cannot be read, is the default plus
+a warning. The starter tools still work, so a typo does not stop everything.
 
 ``entries.<name>.allow_tools`` is a list of MCP tool names. The grant command
 writes only tools that decrypt a secret. Loading keeps any token that is a
@@ -31,11 +31,8 @@ flag is true. ``audit`` and ``off`` never ask. A no or a missing answer
 becomes deny ``ask-declined`` or ``ask-unanswered``. A denial is not asked
 back into an allow.
 
-A missing ``mcp_use`` key is still ``audit`` in this release.
-:data:`ABSENT_DEFAULT_NOTICE` says psamvault-mcp 0.7.0 will treat that absence
-as ``enforce``, with :data:`STARTER_TOOLS` allowed for every entry. An explicit
-``"audit"`` does not carry the notice, and an explicit ``"enforce"`` does not
-get the starter tools: a human who wrote it chose the list.
+Before 0.7.0 a missing ``mcp_use`` key was ``audit``. :data:`ABSENT_DEFAULT_NOTICE`
+says what it means now. An explicit mode does not carry the notice.
 
 Discovery tools (``list_api_keys``, ``get_version``, and the rest of
 :data:`DISCOVERY`) do not decrypt a secret. They are not gated by this list.
@@ -49,7 +46,7 @@ MODE_AUDIT = "audit"
 MODE_ENFORCE = "enforce"
 MODE_OFF = "off"
 MODES = (MODE_AUDIT, MODE_ENFORCE, MODE_OFF)
-DEFAULT_MODE = MODE_AUDIT
+DEFAULT_MODE = MODE_ENFORCE
 
 # Tools that decrypt a stored secret. The grant command accepts only these.
 # Synced with psamvault-mcp TOOL_DEFINITIONS. A new consuming tool needs both
@@ -63,10 +60,9 @@ TOOLS = (
     "verify_api_key",
 )
 
-# The tools that stay allowed for every entry when ``mcp_use`` is not set, once
-# that means ``enforce`` (psamvault-mcp 0.7.0). Each one sends a secret only to a
-# host that is checked. The other three hand the secret to a program or a file, so
-# a human lists those per entry.
+# The tools that are allowed for every entry when ``mcp_use`` is not set. Each one
+# sends a secret only to a host that is checked. The other three hand the secret to
+# a program or a file, so a human lists those per entry.
 STARTER_TOOLS = (
     "use_credential",
     "browser_login",
@@ -90,12 +86,14 @@ DISCOVERY = frozenset({
 
 REASON_LISTED = "listed"
 REASON_NOT_LISTED = "not-listed"
+REASON_STARTER = "starter"
 REASON_OFF = "mcp-use-off"
 REASON_ASK_DECLINED = "ask-declined"
 REASON_ASK_UNANSWERED = "ask-unanswered"
 REASONS = (
     REASON_LISTED,
     REASON_NOT_LISTED,
+    REASON_STARTER,
     REASON_OFF,
     REASON_ASK_DECLINED,
     REASON_ASK_UNANSWERED,
@@ -104,15 +102,12 @@ REASONS = (
 ALLOW = "allow"
 DENY = "deny"
 
-# Printed by `policy tools` and `policy mcp-use` when the key is absent, and
-# carried on McpPlan.notice so the MCP can show the same sentence. Not a
-# policy.warnings entry: other commands must not repeat it.
+# Carried on McpPlan.notice and shown by get_version when the key is absent.
 ABSENT_DEFAULT_NOTICE = (
-    "mcp_use is not set, so it defaults to audit; "
-    "psamvault-mcp 0.7.0 will default to enforce, and allow only "
-    "use_credential, browser_login and verify_api_key until you list another tool; "
-    "run `psamvault policy mcp-use audit` to keep audit explicitly, "
-    "or `enforce` to opt in now"
+    "mcp_use is not set, so only use_credential, browser_login and verify_api_key "
+    "may use a secret; list another tool for one entry with "
+    "`psamvault policy allow-tool <entry> <tool>`, or run "
+    "`psamvault policy mcp-use audit` to allow every tool"
 )
 
 _TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -189,12 +184,13 @@ def judge(value: str, *, strict: bool) -> ToolVerdict:
     )
 
 
-def decide(mode: str, tools: list[str], tool: str) -> tuple[str, str]:
+def decide(mode: str, tools: list[str], tool: str, *, starter: bool = False) -> tuple[str, str]:
     """Return ``(decision, reason)`` before any in-chat question.
 
-    ``off`` does not look at ``tools``. ``enforce`` refuses an unlisted tool.
-    ``audit`` allows it and says so in the reason. Any other mode is treated
-    as ``audit`` — the loader has already warned and substituted that.
+    ``off`` does not look at ``tools``. ``enforce`` refuses an unlisted tool,
+    except one of :data:`STARTER_TOOLS` when ``starter`` is true, which is when
+    nobody has set a mode. ``audit`` allows it and says so in the reason. The
+    loader has already replaced any other mode with the default.
     Asking is :func:`should_ask`, not this pair: ``audit`` never asks.
     """
     if mode == MODE_OFF:
@@ -202,7 +198,11 @@ def decide(mode: str, tools: list[str], tool: str) -> tuple[str, str]:
     normalized = normalize_tool(tool)
     listed = bool(normalized) and normalized in tools
     if mode == MODE_ENFORCE:
-        return (ALLOW, REASON_LISTED) if listed else (DENY, REASON_NOT_LISTED)
+        if listed:
+            return ALLOW, REASON_LISTED
+        if starter and normalized in STARTER_TOOLS:
+            return ALLOW, REASON_STARTER
+        return DENY, REASON_NOT_LISTED
     return (ALLOW, REASON_LISTED) if listed else (ALLOW, REASON_NOT_LISTED)
 
 
@@ -216,7 +216,7 @@ def should_ask(mode: str, decision: str, *, ask_each_time: bool) -> bool:
 
 
 def absent_default_notice(*, implicit: bool) -> str | None:
-    """The planned-flip sentence, or None when ``mcp_use`` was set explicitly."""
+    """What an unset ``mcp_use`` means, or None when it was set explicitly."""
     if not implicit:
         return None
     return ABSENT_DEFAULT_NOTICE

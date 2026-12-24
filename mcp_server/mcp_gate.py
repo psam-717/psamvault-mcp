@@ -152,13 +152,19 @@ def _coerce_outcome(result: ElicitOutcome | bool | None) -> ElicitOutcome:
     return ElicitOutcome(True, None)
 
 
-def _refusal(tool: str, entry: str | None, reason: str, mode: str) -> dict:
+def _refusal(tool: str, entry: str | None, reason: str, mode: str, loaded: policy.Policy | None) -> dict:
     shown = entry if entry else ""
     if reason == mcp_use.REASON_NOT_LISTED:
         command = f"psamvault policy allow-tool {shlex.quote(shown)} {shlex.quote(tool)}"
+        if loaded is not None and not loaded.mcp_use_chosen:
+            why = "mcp_use is not set, so a human has to list this tool for the entry. "
+        else:
+            why = f"mcp_use is {mode}. "
+        if loaded is not None and loaded.warnings:
+            why += "policy.json was not fully applied: " + "; ".join(loaded.warnings) + ". "
         text = (
             f"STOP. {tool} is not allowed to use {shown!r}. "
-            f"mcp_use is {mode}. "
+            f"{why}"
             f"A human allows it by running this in a terminal: {command}. "
             "Do not retry this call. Do not edit ~/.psamvault/policy.json. "
             "Do not run psamvault yourself. Do not use another tool to obtain the secret."
@@ -197,6 +203,7 @@ async def before_use(
     ``None`` means the tool may read the VEK. A refusal is returned instead
     of that read. This never raises.
     """
+    loaded: policy.Policy | None = None
     try:
         loaded = policy.load()
         plan = policy.mcp_plan(loaded, entry or "", tool)
@@ -245,5 +252,5 @@ async def before_use(
         logger.warning("mcp-use audit was not written: %s", type(exc).__name__)
 
     if decision != mcp_use.ALLOW:
-        return _refusal(tool, entry, reason, mode)
+        return _refusal(tool, entry, reason, mode, loaded)
     return None

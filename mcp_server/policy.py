@@ -4,9 +4,10 @@ This is the read path that matches psamvault-cli ``policy.load`` and
 ``policy.mcp_plan`` for ``mcp_use``, ``allow_tools`` and ``ask_each_time``.
 The server does not import the CLI and does not write the file.
 
-A missing, unreadable, or non-object file is ``mcp_use`` ``audit`` with no
-entries. That is not ``enforce``. Destination hosts are a different read of
-the same file (``mcp_server.egress``): a broken file still allows no extra host.
+A missing, unreadable, or non-object file is the default: ``enforce``, with the
+starter tools allowed for every entry and nothing else listed. Destination hosts
+are a different read of the same file (``mcp_server.egress``): a broken file
+allows no extra host.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ class Policy:
     mcp_use: str = mcp_use.DEFAULT_MODE
     mcp_use_implicit: bool = True
     # True only when the file holds a mode this server knows. A missing file, a
-    # broken one and a typo are all the default, which changes in 0.7.0.
+    # broken one and a typo are all the default, which allows the starter tools.
     mcp_use_chosen: bool = False
     entry_tools: dict[str, list[str]] = field(default_factory=dict)
     entry_ask: dict[str, bool] = field(default_factory=dict)
@@ -47,7 +48,7 @@ class Policy:
 
 
 def load(path: Path | None = None) -> Policy:
-    """Load MCP-use fields. Never raises. A bad file is audit and no entries."""
+    """Load MCP-use fields. Never raises. A bad file is the default and no entries."""
     target = Path(path) if path is not None else policy_path()
     loaded = Policy()
     try:
@@ -55,8 +56,8 @@ def load(path: Path | None = None) -> Policy:
             return loaded
         raw = target.read_text(encoding="utf-8")
     except Exception as exc:
-        # Same as the CLI: a file that cannot be read, including one that is
-        # not UTF-8, is the implicit audit default. It is not enforce.
+        # A file that cannot be read, including one that is not UTF-8, is the
+        # default. What a human listed in it does not apply until it is fixed.
         loaded.warnings.append(f"could not read {target}: {exc}")
         return loaded
 
@@ -87,7 +88,7 @@ def load(path: Path | None = None) -> Policy:
 
 
 def _load_mcp_use(loaded: Policy, data: dict) -> None:
-    """Absent or JSON null is audit, and implicit. A bad value is audit too."""
+    """Absent or JSON null is the default, and implicit. So is a bad value, with a warning."""
     if "mcp_use" not in data or data.get("mcp_use") is None:
         loaded.mcp_use_implicit = True
         return
@@ -196,18 +197,8 @@ def export_path_listed(loaded: Policy, path: str | Path) -> bool:
     return any(real_path(item) == wanted for item in loaded.export_paths)
 
 
-def tool_listed(loaded: Policy, entry: str, tool: str) -> bool:
-    """True when ``allow_tools`` names this tool for this entry."""
-    wanted = _entry_names(entry)
-    return any(
-        tool in tools
-        for name, tools in loaded.entry_tools.items()
-        if name.strip().casefold() in wanted
-    )
-
-
 def mcp_use_notice(loaded: Policy) -> str | None:
-    """The planned-flip sentence when ``mcp_use`` was not in the file."""
+    """What an unset mode means, when ``mcp_use`` was not in the file."""
     return mcp_use.absent_default_notice(implicit=loaded.mcp_use_implicit)
 
 
@@ -229,7 +220,7 @@ def mcp_plan(loaded: Policy, entry: str, tool: str) -> mcp_use.McpPlan:
     for name, enabled in loaded.entry_ask.items():
         if name.strip().casefold() in wanted and enabled:
             flag = True
-    decision, reason = mcp_use.decide(loaded.mcp_use, tools, tool)
+    decision, reason = mcp_use.decide(loaded.mcp_use, tools, tool, starter=not loaded.mcp_use_chosen)
     ask = mcp_use.should_ask(loaded.mcp_use, decision, ask_each_time=flag)
     return mcp_use.McpPlan(
         decision=decision,
