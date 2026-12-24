@@ -1158,7 +1158,7 @@ async def run_with_credential(
         binding = _binding_kwargs(site_name, encrypted_entry, decrypted, entry_type)
         refuse_unlisted = egress.refuses_unlisted_hosts()
         warnings: list[str] = []
-        _url_re = re.compile(r"https?://[^\s\"'<>|;&$`!(){}]+")
+        _url_re = re.compile(r"(?i)https?://[^\s\"'<>|;&$`!(){}]+")
         for _match in _url_re.finditer(command):
             _url = _match.group(0)
             _ssrf_err = _url_blocked(_url)
@@ -1189,7 +1189,7 @@ async def run_with_credential(
                 }
 
         for _found in destinations.bare_destinations(
-            parsed, {str(k): str(v) for k, v in (extra_env or {}).items()}
+            parsed, {str(k): str(v) for k, v in (extra_env or {}).items()}, through_shell=True
         ):
             if _found.url is None or egress.destination(_found.url) is None:
                 warnings.append(upcoming.unknown_host(_found.program, _found.shown))

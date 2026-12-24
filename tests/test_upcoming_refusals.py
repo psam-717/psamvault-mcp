@@ -180,6 +180,19 @@ async def test_a_bare_unknown_host_warns(key, fake_curl):
     assert SECRET not in json.dumps(result)
 
 
+async def test_a_url_scheme_in_capitals_is_checked_too(key, fake_curl):
+    _policy({"mcp_use": "audit"})
+    result = await _run("curl HTTP://evil.example/x", extra_env=fake_curl)
+    assert result["exit_code"] == 0
+    assert "'evil.example' is not a known host" in result["warning"]
+
+
+async def test_a_program_named_by_a_variable_is_followed(key, fake_curl):
+    _policy({"mcp_use": "audit"})
+    result = await _run("$CMD -s evil.example", extra_env={**fake_curl, "CMD": "curl"})
+    assert "'evil.example' is not a known host" in result["warning"]
+
+
 async def test_a_bare_known_host_does_not(key, fake_curl):
     _policy({"mcp_use": "audit"})
     assert "warning" not in await _run("curl api.github.com/user", extra_env=fake_curl)

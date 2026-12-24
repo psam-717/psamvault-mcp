@@ -219,5 +219,27 @@ def test_windows_names_a_variable_only_cmd_would_fill_in():
     assert "%USERPROFILE%" in command_line.describe(parsed)
 
 
+def test_windows_groups_and_echo_marks():
+    assert windows("(tool a)").features == ["subshell"]
+    parsed = windows("@tool a(b)")
+    assert (parsed.features, expand(parsed, KNOWN, home="H").argv) == ([], ["tool", "a(b)"])
+
+
+@pytest.mark.parametrize("command", [
+    "$SH -c 'a | b'", "timeout 5 sh -c a", "nohup bash", "env $SH -c a", "timeout 5 $SH -c a", "busybox sh -c a",
+])
+def test_a_shell_is_found_behind_a_variable_or_a_launcher(command):
+    assert "shell-program" in parse(command, {"SH": "/bin/sh"}, posix=True).features
+
+
+@pytest.mark.parametrize("command", ["/bin/s[h] -c a", "/usr/bin/cur? evil.example", "timeout 5 /bin/b*h -c a"])
+def test_a_wildcard_program_name_is_not_plain(command):
+    assert parse(command, {}, posix=True).features == ["glob-program"]
+
+
+def test_the_bracket_program_is_plain():
+    assert parse("[ -f x ]", {}, posix=True).features == []
+
+
 def test_program_names():
     assert parse("A=1 /usr/bin/Twine upload && C:/x/npm.CMD run", {}, posix=True).programs() == ["twine", "npm"]

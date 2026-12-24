@@ -36,6 +36,7 @@ Nothing new is refused. This release tells you what 0.7.0 will refuse, so you ca
 
 ### Changed
 
+- fix(cmd): a URL in a `run_with_credential` command is checked whatever the case of its scheme. `HTTP://` was skipped.
 - The notice for a missing `mcp_use` names 0.7.0 and the three tools that stay allowed. A warning about an unknown host names 0.7.0 as well.
 
 ### Tests

@@ -39,6 +39,7 @@ FEATURES: dict[str, tuple[str, str]] = {
     "comment": ("a # comment", "leave the comment out, or quote the #"),
     "builtin": ("a shell builtin such as cd or export", "use workdir for cd and extra_env for export"),
     "shell-program": ("another shell (such as sh -c)", "pass the inner command itself"),
+    "glob-program": ("a wildcard in the program's name", "write the program's name out"),
     "quote": ("a quote that is not closed", "close the quote"),
     "empty": ("no program", "name the program to run"),
 }
@@ -47,6 +48,8 @@ _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _PERCENT = re.compile(r"%([^%\s=]+)%")
 _GLOB = re.compile(r"[*?\[]")
+# ``[`` alone is a program.
+_GLOB_PROGRAM = re.compile(r"[*?]|\[.+\]")
 _BRACE = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
 
 # Words only a shell understands. Names that also exist as programs (echo, test,
@@ -384,6 +387,7 @@ def _parse_windows(text: str, parsed: Parsed, variables: Mapping[str, str],
     build = _Builder(parsed)
     index, size = 0, len(text)
     in_double = False
+    groups = 0
 
     while index < size:
         char = text[index]
@@ -446,6 +450,20 @@ def _parse_windows(text: str, parsed: Parsed, variables: Mapping[str, str],
             index += 1
             continue
 
+        if char in "(@" and not build.words and not build.started:
+            # ``(`` starts a group, and ``@`` only hides the command's echo.
+            if char == "(":
+                parsed.add("subshell")
+                groups += 1
+            index += 1
+            continue
+
+        if char == ")" and groups:
+            groups -= 1
+            build.end_segment()
+            index += 1
+            continue
+
         if char in "|&<>\n":
             index = _operator(text, index, build, parsed)
             continue
@@ -489,8 +507,14 @@ def _check_words(parsed: Parsed, variables: Mapping[str, str]) -> None:
             name = first.raw if parsed.posix else first.raw.casefold()
             if name in builtins:
                 parsed.add("builtin")
-        if _starts_a_shell([word.raw for word in rest]):
+        if _starts_a_shell(rest, variables):
             parsed.add("shell-program")
+        program = real_program(rest, variables)
+        if program and any(
+            piece.var is None and not piece.quoted and _GLOB_PROGRAM.search(piece.text)
+            for piece in program[0].pieces
+        ):
+            parsed.add("glob-program")
 
 
 def _tilde_part(word: Word, *, prefix: bool = False) -> str:
@@ -506,18 +530,86 @@ def _tilde_part(word: Word, *, prefix: bool = False) -> str:
     return text
 
 
-def _starts_a_shell(tokens: list[str]) -> bool:
-    """``sh -c``, ``cmd /c`` or a PowerShell command, also behind ``env``."""
-    index = 0
-    while index < len(tokens) and program_name(tokens[index]) == "env":
-        index += 1
-        while index < len(tokens) and (
-            tokens[index].startswith("-") or _ASSIGNMENT.match(tokens[index])
-        ):
-            if tokens[index] in ("-S", "--split-string") or tokens[index].startswith("--split-string="):
-                return True
-            index += 2 if tokens[index] in ("-u", "--unset", "-C", "--chdir") else 1
-    rest = tokens[index:]
+# Programs that start the program named after their own options: the options that
+# take the next word, then how many words come before that program.
+_LAUNCHERS: dict[str, tuple[frozenset[str], int]] = {
+    "env": (frozenset({"-u", "--unset", "-C", "--chdir"}), 0),
+    "timeout": (frozenset({"-k", "--kill-after", "-s", "--signal"}), 1),
+    "nohup": (frozenset(), 0),
+    "nice": (frozenset({"-n", "--adjustment"}), 0),
+    "ionice": (frozenset({"-c", "--class", "-n", "--classdata"}), 0),
+    "setsid": (frozenset(), 0),
+    "stdbuf": (frozenset({"-i", "--input", "-o", "--output", "-e", "--error"}), 0),
+    "time": (frozenset({"-f", "--format", "-o", "--output"}), 0),
+    "chrt": (frozenset({"-T", "-P", "-D"}), 1),
+    "taskset": (frozenset(), 1),
+    "sudo": (frozenset("-C -D -g -h -p -R -r -T -t -U -u --chdir --group --host --prompt --user".split()), 0),
+    "doas": (frozenset({"-C", "-u"}), 0),
+    "xargs": (frozenset("-a -d -E -I -L -n -P -s --arg-file --delimiter --max-args --max-procs".split()), 0),
+    "busybox": (frozenset(), 0),
+    "toybox": (frozenset(), 0),
+    "command": (frozenset(), 0),
+    "exec": (frozenset({"-a"}), 0),
+}
+
+
+def real_program(words: list[Word], variables: Mapping[str, str]) -> list[Word]:
+    """The words from the program that ends up running.
+
+    Leaves out ``NAME=value`` prefixes and launchers such as ``env`` and ``timeout``.
+    """
+    rest = _skip_assignments(words)
+    while rest and program_name(spelled(rest[0], variables)) in _LAUNCHERS:
+        valued, before = _LAUNCHERS[program_name(spelled(rest[0], variables))]
+        index = 1
+        while index < len(rest):
+            text = spelled(rest[index], variables)
+            if text in valued:
+                index += 2
+            elif text.startswith("-") or is_assignment(rest[index]):
+                index += 1
+            else:
+                break
+        rest = rest[index + before:]
+    return rest
+
+
+def spelled(word: Word, variables: Mapping[str, str]) -> str:
+    """The word with its variables filled in, or as written when one is not known."""
+    value = word.value(variables)
+    return word.raw if value is None else value
+
+
+def split_variables(words: list[Word], variables: Mapping[str, str]) -> list[Word]:
+    """The words as a shell passes them on: an unquoted variable is split at its spaces.
+
+    Only for a command that a shell runs. :func:`expand` never splits.
+    """
+    out: list[Word] = []
+    for word in words:
+        parts: list[list[Piece]] = [[]]
+        for piece in word.pieces:
+            value = None if piece.var is None or piece.quoted else lookup(variables, piece.var)
+            if value is None or not re.search(r"\s", value):
+                parts[-1].append(piece)
+                continue
+            for position, text in enumerate(re.split(r"\s+", value)):
+                if position:
+                    parts.append([])
+                if text:
+                    parts[-1].append(Piece(text))
+        out.extend(Word(tuple(part)) for part in parts if part)
+    return out
+
+
+def _starts_a_shell(words: list[Word], variables: Mapping[str, str]) -> bool:
+    """``sh -c``, ``cmd /c`` or a PowerShell command, also behind ``env`` or ``timeout``."""
+    if any(
+        word.raw in ("-S", "--split-string") or word.raw.startswith("--split-string=")
+        for word in words[1:]
+    ) and program_name(spelled(words[0], variables)) == "env":
+        return True
+    rest = [spelled(word, variables) for word in real_program(words, variables)]
     if not rest:
         return False
     name = program_name(rest[0])
