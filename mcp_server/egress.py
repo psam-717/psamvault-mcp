@@ -145,7 +145,7 @@ def _ascii_host(host: str) -> str:
         return host
     if host.isascii():
         return host.encode("idna").decode("ascii")
-    return httpx.URL(f"https://{host}/").raw_host.decode("ascii").strip(".").lower()
+    return httpx.URL(scheme="https", host=host).raw_host.decode("ascii").strip(".").lower()
 
 
 def extract_host(value: str) -> str | None:
