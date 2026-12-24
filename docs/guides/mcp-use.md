@@ -40,6 +40,28 @@ retry. A `STOP` refusal is decided before that read, so unlocking the keyring do
 elicitation, or the prompt errors, times out, or is cancelled, the use is `ask-unanswered`. The
 server does not turn a denial into an allow by asking.
 
+## What 0.7.0 will refuse
+
+This release refuses nothing new. It adds a `warning` to the result of a call that 0.7.0 will refuse, so
+you can allow what your agents use first. Tell the user what it says.
+
+| What the call does | Why it changes | What keeps it working |
+|---|---|---|
+| Uses `run_with_credential`, `export_key_to_env_file` or `export_key_to_mcp_config` on an entry that does not list it, with `mcp_use` not set | 0.7.0 treats a missing `mcp_use` as `enforce`, and allows only `use_credential`, `browser_login` and `verify_api_key` without a list | `psamvault policy allow-tool <entry> <tool>` |
+| Sends a secret to a host it does not belong to, with `mcp_use` not set | `enforce` refuses unknown hosts | `psamvault policy allow-host <entry> <host>` |
+| Runs a command that needs a shell: a pipe, `&&`, `;`, a redirect, `$(...)`, `sh -c`, or a variable the call does not set | 0.7.0 starts the program directly | Write it without the shell, or `psamvault policy allow-shell on` |
+| Exports a key to a file the agent chose (`env_path`, `config_path`) | A key belongs in the agent host's own file, or in one a human listed | `psamvault policy allow-path <file>` |
+
+`psamvault policy mcp-use audit` keeps today's behaviour for tools, hosts and files. It does not turn the
+shell back on; `allow-shell` does. `allow-path` and `allow-shell` need psamvault 0.8.2 or later.
+
+A glob (`dist/*`), a leading `~`, a `NAME=value` prefix and `$NAME` for a variable the call sets are not
+shell features here. They work the same in 0.7.0.
+
+Three more places are compared with the entry's hosts from this release on: a host given to `curl`, `wget`,
+HTTPie or netcat without `http(s)://`, the `verify_url` of the verify and export tools, and the `url` of
+`export_key_to_mcp_config` unless it is on this machine.
+
 ## What a refusal looks like
 
 The result starts with `STOP`. For a tool that is not listed, it names

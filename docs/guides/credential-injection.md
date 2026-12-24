@@ -83,6 +83,11 @@ The tool description, verbatim:
 > the command runs under mcp_use enforce. Loopback and private URLs stay blocked. A command with no
 > URL is not host-checked, because the destination is not in the command.
 >
+> Run one program per call, without shell features: no pipe, &&, ;, redirect or $(...). Use workdir
+> instead of cd, and extra_env for variables. A glob such as dist/* is fine. A command that needs a
+> shell still runs in this release and adds a warning; 0.7.0 refuses it unless a human turns
+> allow_shell on.
+>
 > The child is always started with PSAMVAULT_AGENT=1. extra_env cannot override it, including with 0
 > or an empty value, and neither can naming that variable as env_var_name. The psamvault CLI reveal
 > gate then refuses a reveal. Obvious spellings that would print or dump another vault secret are
@@ -131,6 +136,22 @@ credential (e.g. `{"TWINE_REPOSITORY_URL": "https://upload.pypi.org/legacy/"}`).
 `PSAMVAULT_AGENT`: that variable is set to `1` after `extra_env`. `workdir` sets the subprocess
 working directory (default: the MCP server's own cwd).
 
+### Commands that need a shell
+
+The command runs through `/bin/sh`, or `cmd.exe` on Windows. 0.7.0 starts the program directly instead,
+unless a human turns `allow_shell` on. Until then, a command that only works through a shell carries a
+`warning` that names what it uses and how to write it without:
+
+| Instead of | Write |
+|---|---|
+| `cd app && npm publish` | `npm publish` with `workdir="app"` |
+| `npm run build && npm publish` | two calls |
+| `STAGE=prod deploy > log.txt` | `STAGE=prod deploy`; stdout is in the result |
+| `deploy --home $HOME` | `extra_env={"HOME_DIR": "..."}` and `$HOME_DIR`, or the path itself |
+
+`twine upload dist/*`, `~/project`, `NAME=value program` and `$NAME` for the injected variable or an
+`extra_env` key need no shell and carry no warning.
+
 ### What comes back
 
 A dict with `exit_code`, `stdout`, and `stderr`; `error` is added when the command could not run. Both
@@ -154,7 +175,9 @@ Three checks run before the subprocess starts:
   hosts, or a host a human listed for that entry. Any other one adds a `warning` to the result, or
   under `mcp_use` `enforce` stops the command. A command with no `http(s)` URL is not host-checked:
   `twine upload` and `git push` name no URL, so the tool cannot see where they connect. That is a
-  limit of reading the command text, not a grant to send the secret anywhere.
+  limit of reading the command text, not a grant to send the secret anywhere. A host given to `curl`,
+  `wget`, HTTPie or netcat without `http(s)://`, as in `curl api.example/x`, is compared too and adds a
+  warning when it is not on the list.
 - **Blocked-command guard.** As above — the secret-revealing psamvault spellings and `.psamvault`
   file reads are refused. The refusal names the operation and says the list is a convenience. The
   child still receives `PSAMVAULT_AGENT=1` when a command is allowed to run.
@@ -210,7 +233,7 @@ These are the hosts each secret belongs on. What happens on any other host follo
 - **`enforce`** refuses the call before the secret is sent.
 - **Every other mode**, including the default, makes the request and adds a `warning` to the result.
   It names the host and the command that allows it. 0.5.5 checked no host, so refusing by default
-  would stop agents that already work. A later release will make `enforce` the default.
+  would stop agents that already work. 0.7.0 makes `enforce` the default.
 
 Scrubbing the response is not a substitute for either.
 

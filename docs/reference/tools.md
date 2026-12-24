@@ -478,6 +478,11 @@ entries["<entry>"].allow_hosts. Any other URL adds the same warning, or is refus
 command runs under mcp_use enforce. Loopback and private URLs stay blocked. A command with no URL is
 not host-checked, because the destination is not in the command.
 
+Run one program per call, without shell features: no pipe, &&, ;, redirect or $(...). Use workdir
+instead of cd, and extra_env for variables. A glob such as dist/* is fine. A command that needs a
+shell still runs in this release and adds a warning; 0.7.0 refuses it unless a human turns
+allow_shell on.
+
 The child is always started with PSAMVAULT_AGENT=1. extra_env cannot override it, including with 0 or
 an empty value, and neither can naming that variable as env_var_name. The psamvault CLI reveal gate
 then refuses a reveal. Obvious spellings that would print or dump another vault secret are refused
