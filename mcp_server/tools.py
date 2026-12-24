@@ -712,7 +712,8 @@ async def use_credential(
                 if leaves_site and _shown(current) != repr(current):
                     return {"error": (
                         f"Refused to follow a redirect from {_shown(previous)}: "
-                        "the next URL contains the credential and its host is not a known one."
+                        "the next URL contains the credential, or is escaped too many times "
+                        "to tell, and its host is not a known one."
                     )}
                 if unlisted and headers is not plain_headers:
                     if leaves_site:
