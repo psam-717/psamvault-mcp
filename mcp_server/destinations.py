@@ -80,6 +80,11 @@ _PROGRAMS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
 }
 
 
+# Stands for the secret while a command is read. It is in no host name, so a word whose host
+# comes from the secret has no usable host.
+SECRET = "\ue000"
+
+
 @dataclass(frozen=True)
 class Destination:
     """One destination a command names without ``http(s)://``.
@@ -99,7 +104,7 @@ def bare_destinations(
 ) -> list[Destination]:
     """Every destination without ``http(s)://`` in the network programs of a command.
 
-    ``variables`` are the ones whose value is known and is not the secret.
+    ``variables`` are the ones the call sets, with :data:`SECRET` as the value of the injected one.
     ``through_shell`` says that a shell runs the command, and splits an unquoted variable.
     """
     found: list[Destination] = []
