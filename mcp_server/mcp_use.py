@@ -32,8 +32,10 @@ becomes deny ``ask-declined`` or ``ask-unanswered``. A denial is not asked
 back into an allow.
 
 A missing ``mcp_use`` key is still ``audit`` in this release.
-:data:`ABSENT_DEFAULT_NOTICE` says a later release will treat that absence as
-``enforce``. An explicit ``"audit"`` does not carry the notice.
+:data:`ABSENT_DEFAULT_NOTICE` says psamvault-mcp 0.7.0 will treat that absence
+as ``enforce``, with :data:`STARTER_TOOLS` allowed for every entry. An explicit
+``"audit"`` does not carry the notice, and an explicit ``"enforce"`` does not
+get the starter tools: a human who wrote it chose the list.
 
 Discovery tools (``list_api_keys``, ``get_version``, and the rest of
 :data:`DISCOVERY`) do not decrypt a secret. They are not gated by this list.
@@ -58,6 +60,16 @@ TOOLS = (
     "browser_login",
     "export_key_to_mcp_config",
     "export_key_to_env_file",
+    "verify_api_key",
+)
+
+# The tools that stay allowed for every entry when ``mcp_use`` is not set, once
+# that means ``enforce`` (psamvault-mcp 0.7.0). Each one sends a secret only to a
+# host that is checked. The other three hand the secret to a program or a file, so
+# a human lists those per entry.
+STARTER_TOOLS = (
+    "use_credential",
+    "browser_login",
     "verify_api_key",
 )
 
@@ -97,7 +109,8 @@ DENY = "deny"
 # policy.warnings entry: other commands must not repeat it.
 ABSENT_DEFAULT_NOTICE = (
     "mcp_use is not set, so it defaults to audit; "
-    "a future release will default to enforce; "
+    "psamvault-mcp 0.7.0 will default to enforce, and allow only "
+    "use_credential, browser_login and verify_api_key until you list another tool; "
     "run `psamvault policy mcp-use audit` to keep audit explicitly, "
     "or `enforce` to opt in now"
 )

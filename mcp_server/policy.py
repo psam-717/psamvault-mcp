@@ -33,8 +33,15 @@ class Policy:
 
     mcp_use: str = mcp_use.DEFAULT_MODE
     mcp_use_implicit: bool = True
+    # True only when the file holds a mode this server knows. A missing file, a
+    # broken one and a typo are all the default, which changes in 0.7.0.
+    mcp_use_chosen: bool = False
     entry_tools: dict[str, list[str]] = field(default_factory=dict)
     entry_ask: dict[str, bool] = field(default_factory=dict)
+    # Files the export tools may write besides an agent host's own (``export_paths``).
+    export_paths: list[str] = field(default_factory=list)
+    # ``run_with_credential.allow_shell``. Only JSON ``true`` counts.
+    allow_shell: bool = False
     warnings: list[str] = field(default_factory=list)
     source: str = "default"
 
@@ -66,6 +73,8 @@ def load(path: Path | None = None) -> Policy:
     loaded.source = "file"
     _load_mcp_use(loaded, data)
     _load_entries(loaded, data)
+    _load_export_paths(loaded, data)
+    _load_allow_shell(loaded, data)
 
     if os.name == "posix":
         try:
@@ -86,6 +95,7 @@ def _load_mcp_use(loaded: Policy, data: dict) -> None:
     if isinstance(mode, str) and mode in mcp_use.MODES:
         loaded.mcp_use = mode
         loaded.mcp_use_implicit = False
+        loaded.mcp_use_chosen = True
         return
     loaded.mcp_use_implicit = False
     loaded.warnings.append(f"unknown mcp_use {mode!r} — using {mcp_use.DEFAULT_MODE}")
@@ -140,6 +150,60 @@ def _load_entry_tools(loaded: Policy, name: str, spec: dict) -> None:
         f"entries[{name!r}].ask_each_time must be true or false — treated as false"
     )
     loaded.entry_ask[name] = False
+
+
+def _load_export_paths(loaded: Policy, data: dict) -> None:
+    """Absolute file paths a human listed. A relative one names no fixed file."""
+    paths = data.get("export_paths")
+    if paths is None:
+        return
+    if not isinstance(paths, list):
+        loaded.warnings.append("export_paths must be a list — ignored")
+        return
+    for item in paths:
+        text = item.strip() if isinstance(item, str) else ""
+        if not text or not os.path.isabs(os.path.expanduser(text)):
+            loaded.warnings.append(f"export_paths: {item!r} is not an absolute path — ignored")
+            continue
+        if text not in loaded.export_paths:
+            loaded.export_paths.append(text)
+
+
+def _load_allow_shell(loaded: Policy, data: dict) -> None:
+    spec = data.get("run_with_credential")
+    if spec is None:
+        return
+    if not isinstance(spec, dict):
+        loaded.warnings.append("run_with_credential must be an object — ignored")
+        return
+    flag = spec.get("allow_shell")
+    if flag is None:
+        return
+    if isinstance(flag, bool):
+        loaded.allow_shell = flag
+        return
+    loaded.warnings.append("run_with_credential.allow_shell must be true or false — treated as false")
+
+
+def real_path(path: str | Path) -> str:
+    """One spelling per file: absolute, links followed, case folded on Windows."""
+    return os.path.normcase(os.path.realpath(os.path.expanduser(str(path))))
+
+
+def export_path_listed(loaded: Policy, path: str | Path) -> bool:
+    """True when a human listed this exact file in ``export_paths``."""
+    wanted = real_path(path)
+    return any(real_path(item) == wanted for item in loaded.export_paths)
+
+
+def tool_listed(loaded: Policy, entry: str, tool: str) -> bool:
+    """True when ``allow_tools`` names this tool for this entry."""
+    wanted = _entry_names(entry)
+    return any(
+        tool in tools
+        for name, tools in loaded.entry_tools.items()
+        if name.strip().casefold() in wanted
+    )
 
 
 def mcp_use_notice(loaded: Policy) -> str | None:
