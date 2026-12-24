@@ -43,7 +43,7 @@ recipe, or a hostname in the service, the service hint, or the key name), or on
 a host a human has listed for the entry. Do not send a secret anywhere else. For
 any other host, `mcp_use` `enforce` refuses the call; every other mode,
 including the default, makes it and adds a `warning` to the result. A redirect
-to another site never carries the secret. `target_url` must be an absolute http
+never carries the secret to another site that is not listed. `target_url` must be an absolute http
 or https URL. Loopback and private addresses stay blocked.
 
 A human allows a host with `psamvault policy allow-host <entry> <host>`. There
