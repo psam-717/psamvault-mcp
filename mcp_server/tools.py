@@ -48,7 +48,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 
 from mcp_server import api_client, config_targets, egress
-from mcp_server.redact import redact_obj, redact_text
+from mcp_server.redact import redact_obj, redact_text, redact_url
 from mcp_server import verify as verify_executor
 from mcp_server import verify_recipes
 from mcp_server.crypto import decrypt_credentials, decrypt_api_key
@@ -673,7 +673,7 @@ async def use_credential(
         def _shown(url: str) -> str:
             # A redirect URL is the server's text, so it can echo the secret.
             # Scrub before quoting: ``repr`` would hide a value with a backslash.
-            return repr(redact_text(url, credential_value, username=basic_username))
+            return repr(redact_url(url, credential_value, username=basic_username))
 
         async with httpx.AsyncClient(follow_redirects=False) as client:
             for _hop in range(_MAX_REDIRECTS + 1):
@@ -702,7 +702,9 @@ async def use_credential(
                 # The caller chose the first host. A redirect is the server's choice,
                 # so it does not carry the secret to another site that nobody listed.
                 leaves_site = bool(
-                    unlisted and previous and not egress.host_covered_by(target_url, current)
+                    unlisted and previous and not egress.host_covered_by(
+                        egress.destination(target_url), egress.destination(current)
+                    )
                 )
                 if leaves_site and _shown(current) != repr(current):
                     return {"error": (

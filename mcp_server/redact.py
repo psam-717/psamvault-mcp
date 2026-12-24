@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import base64
 import re
-from urllib.parse import quote, quote_plus
+from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
 # Encoded forms shorter than this are skipped. They collide with ordinary
 # output (base64 of a 1-character secret is four characters). The raw value
 # is still removed at any non-empty length, which is what the runner already did.
 _MIN_ENCODED = 8
+_MAX_DECODES = 5
 
 
 def _add(found: list[str], seen: set[str], value: str, *, minimum: int) -> None:
@@ -73,6 +74,28 @@ def redact_text(text: str, secret: str, *, username: str | None = None) -> str:
         return text
     pattern = re.compile("|".join(re.escape(form) for form in forms))
     return pattern.sub("[REDACTED]", text)
+
+
+def redact_url(url: str, secret: str, *, username: str | None = None) -> str:
+    """``url`` without the secret, however it is percent-encoded.
+
+    A URL can escape any character, in either case and more than once, so a list
+    of forms is not enough. When only the decoded URL shows the secret, the whole
+    URL is replaced. Unchanged when the secret is not in it.
+    """
+    shown = redact_text(url, secret, username=username)
+    if not secret:
+        return shown
+    for decode in (unquote, unquote_plus):
+        text = shown
+        for _ in range(_MAX_DECODES):
+            decoded = decode(text)
+            if redact_text(decoded, secret, username=username) != decoded:
+                return "[REDACTED URL]"
+            if decoded == text:
+                break
+            text = decoded
+    return shown
 
 
 def redact_obj(value, secret: str, *, username: str | None = None):
