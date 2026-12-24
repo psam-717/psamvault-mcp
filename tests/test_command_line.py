@@ -234,6 +234,12 @@ def test_a_shell_is_found_behind_a_variable_or_a_launcher(command):
     assert "shell-program" in parse(command, {"SH": "/bin/sh", "S": "-S"}, posix=True).features
 
 
+def test_what_follows_env_s_flag_is_not_an_option():
+    parsed = parse("env -Su name curl evil.example", {}, posix=True)
+    assert parsed.features == ["shell-program"]
+    assert parsed.programs() == ["name"]
+
+
 @pytest.mark.parametrize("command", ["/bin/s[h] -c a", "/usr/bin/cur? evil.example", "timeout 5 /bin/b*h -c a"])
 def test_a_wildcard_program_name_is_not_plain(command):
     assert parse(command, {}, posix=True).features == ["glob-program"]
