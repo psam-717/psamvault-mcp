@@ -126,9 +126,19 @@ async def test_an_expansion_cannot_name_a_blocked_command(project):
 
 
 async def test_every_command_in_a_shell_line_is_checked(project):
-    result = await _run(project, "git status && pv get other", allow_shell=True)
-    assert result["exit_code"] == -1
-    assert "secret-revealing" in result["error"]
+    for command in ("git status && pv get other", "git status && $TOOL get other"):
+        result = await _run(project, command, extra_env={"TOOL": "pv"}, allow_shell=True)
+        assert result["exit_code"] == -1
+        assert "secret-revealing" in result["error"]
+
+
+async def test_a_path_prefix_decides_which_program_starts(project):
+    other = project / "other"
+    other.mkdir()
+    (other / "git").write_text("#!/bin/sh\necho the other git\n")
+    (other / "git").chmod(0o755)
+    direct = await _run(project, f"PATH={other} git push")
+    assert direct["stdout"] == "the other git\n"
 
 
 async def test_an_assignment_cannot_clear_the_agent_marker(project):

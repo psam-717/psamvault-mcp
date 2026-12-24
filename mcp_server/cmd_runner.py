@@ -472,6 +472,9 @@ async def run_command_with_credential(
         blocked = _are_tokens_blocked(plan.argv, posix=True)
         if blocked:
             return _failed(blocked)
+        env.update(plan.assignments)
+        env[_AGENT_ENV] = "1"
+        # After the assignments: ``PATH=... prog`` is looked up on the new PATH.
         executable = _find_program(plan.argv[0], env, workdir)
         if executable is None:
             # What a shell reports: the command ran and found no such program.
@@ -490,8 +493,6 @@ async def run_command_with_credential(
                     f"Refused to run {plan.argv[0]}: it is a batch file, and an argument has a character "
                     "that cmd.exe would act on (& | < > ^ % \" ! or a new line)."
                 )
-        env.update(plan.assignments)
-        env[_AGENT_ENV] = "1"
         if os.name != "nt":
             env["PWD"] = os.path.abspath(workdir) if workdir else os.getcwd()
     elif not allow_shell:
@@ -501,7 +502,13 @@ async def run_command_with_credential(
         )
     else:
         for words in parsed.segments:
-            blocked = _are_tokens_blocked([word.raw for word in words], posix=parsed.posix)
+            # A variable the call sets is read as the shell will read it. The rest
+            # (a glob, a substitution, an inner ``sh -c``) is what PSAMVAULT_AGENT covers.
+            written = []
+            for word in words:
+                value = word.value(env)
+                written.append(word.raw if value is None else value)
+            blocked = _are_tokens_blocked(written, posix=parsed.posix)
             if blocked:
                 return _failed(blocked)
 
