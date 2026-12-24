@@ -175,9 +175,8 @@ class TestAddVaultEntry:
         result = await api_client.add_vault_entry(
             TEST_ACCESS_TOKEN,
             "github.com",
-            "aabb",
-            "ccdd",
-            username_hint="ada",
+            encrypted_blob="aabb",
+            iv="ccdd",
         )
         assert result == {"site_name": "github.com"}
         posted = httpx_mock.get_requests()
@@ -188,7 +187,6 @@ class TestAddVaultEntry:
         assert body["site_name"] == "github.com"
         assert body["encrypted_blob"] == "aabb"
         assert body["iv"] == "ccdd"
-        assert body["username_hint"] == "ada"
         assert body["login_url"] is None
 
     @pytest.mark.asyncio
@@ -200,7 +198,9 @@ class TestAddVaultEntry:
             json={"detail": "already exists"},
         )
         with pytest.raises(api_client.VaultConflictError):
-            await api_client.add_vault_entry(TEST_ACCESS_TOKEN, "github.com", "aabb", "ccdd")
+            await api_client.add_vault_entry(
+                TEST_ACCESS_TOKEN, "github.com", encrypted_blob="aabb", iv="ccdd"
+            )
         assert [request.method for request in httpx_mock.get_requests()] == ["POST"]
 
 

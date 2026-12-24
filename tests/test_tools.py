@@ -13,7 +13,7 @@ import sys as _sys
 import os as _os
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
-from conftest import TEST_ACCESS_TOKEN, TEST_CREDS, TEST_SITE, TEST_VEK
+from conftest import encrypt_test_creds, TEST_ACCESS_TOKEN, TEST_CREDS, TEST_SITE, TEST_VEK
 
 from mcp_server import api_client, tools
 
@@ -58,19 +58,20 @@ def _add_api_key_list(httpx_mock: HTTPXMock, *names: str) -> None:
 class TestListVaultSites:
     @pytest.mark.asyncio
     async def test_returns_sites(self, mock_tool_deps, httpx_mock: HTTPXMock):
+        blob, iv = encrypt_test_creds()
         httpx_mock.add_response(
             method="GET",
-            url=f"{api_client.BASE_URL}/vault",
-            json={"entries": [
-                {"site_name": "github.com", "username_hint": "user1"},
-                {"site_name": "gitlab.com", "username_hint": "user2"},
-            ]},
+            url=f"{api_client.BASE_URL}/vault/export/all",
+            json=[
+                {"site_name": "github.com", "encrypted_blob": blob, "iv": iv, "username_hint": "stale"},
+                {"site_name": "gitlab.com", "encrypted_blob": "00" * 40, "iv": iv},
+            ],
         )
         result = await tools.list_vault_sites()
         assert result == {
             "sites": [
-                {"site_name": "github.com", "username_hint": "user1"},
-                {"site_name": "gitlab.com", "username_hint": "user2"},
+                {"site_name": "github.com", "username_hint": "testuser"},
+                {"site_name": "gitlab.com", "username_hint": None},  # does not decrypt
             ],
             "total": 2,
         }
@@ -189,7 +190,13 @@ class TestCheckCredentialExists:
         httpx_mock.add_response(
             method="GET",
             url=f"{api_client.BASE_URL}/vault/proxy/check/github.com",
-            json={"exists": True, "site_name": "github.com", "username_hint": "testuser"},
+            json={"exists": True, "site_name": "github.com", "username_hint": "stale"},
+        )
+        blob, iv = encrypt_test_creds()
+        httpx_mock.add_response(
+            method="GET",
+            url=f"{api_client.BASE_URL}/vault/github.com",
+            json={"site_name": "github.com", "encrypted_blob": blob, "iv": iv},
         )
         result = await tools.check_credential_exists("github.com")
         assert result == {"exists": True, "site_name": "github.com", "username_hint": "testuser"}

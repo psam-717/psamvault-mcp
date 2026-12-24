@@ -9,6 +9,30 @@
   },
   "releases": [
     {
+      "mcp": "0.8.0",
+      "skill": "1.9.1",
+      "breaking": false,
+      "added": [],
+      "removed": [],
+      "notes": "Reads and writes the entries of accounts that use encryption version 2, which psamvault 0.9 moves an account to at the next login. A version 2 entry is bound to its account, its name and its id, and the login URL of a site is sealed inside, so an answer with another entry is refused and only the sealed login URL counts as the site's own address. Usernames in list_vault_sites and check_credential_exists are read from the encrypted entry, and generate_and_store_password no longer sends a readable one. Accounts on version 1 work as before. An older psamvault-mcp cannot read entries saved on version 2, so update it together with psamvault 0.9. The 14 tools are unchanged.",
+      "tools": [
+        "browser_login",
+        "check_credential_exists",
+        "export_key_to_env_file",
+        "export_key_to_mcp_config",
+        "generate_and_store_password",
+        "get_username_for_site",
+        "get_version",
+        "list_api_keys",
+        "list_vault_sites",
+        "run_with_credential",
+        "scan_and_protect",
+        "search_vault_tools",
+        "use_credential",
+        "verify_api_key"
+      ]
+    },
+    {
       "mcp": "0.7.0",
       "skill": "1.9.1",
       "breaking": true,

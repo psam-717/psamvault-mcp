@@ -124,6 +124,26 @@ async def get_vault_entry(access_token: str, site_name: str) -> dict:
     return result
 
 
+async def export_vault_entries(access_token: str) -> list[dict]:
+    """GET /vault/export/all — every site entry with its encrypted part."""
+    async def _call(token: str):
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"{BASE_URL}/vault/export/all",
+                headers=_auth_headers(token),
+                timeout=30.0,
+            )
+        if response.status_code == 401:
+            return None
+        _handle_error(response)
+        return response.json()
+
+    result = await _call(access_token)
+    if result is None:
+        return await _refresh_and_retry(_call)
+    return result
+
+
 async def list_api_key_entries(access_token: str) -> list[dict]:
     """
     GET /apikeys — return all API key entries as lightweight list items.
@@ -294,13 +314,12 @@ async def add_api_key_entry(
     access_token: str,
     name: str,
     service_hint: str,
-    encrypted_blob: str,
-    iv: str,
+    **sealed,
 ) -> dict:
     """
     POST /apikeys — store a new encrypted API key entry.
 
-    The encrypted_blob and iv must be pre-encrypted locally using the VEK.
+    ``sealed`` is what ``entries.seal`` returned.
     The server never sees the plaintext key value.
     """
     async def _call(token: str):
@@ -311,8 +330,7 @@ async def add_api_key_entry(
                 json={
                     "name": name,
                     "service_hint": service_hint,
-                    "encrypted_blob": encrypted_blob,
-                    "iv": iv,
+                    **sealed,
                 },
                 timeout=30.0,
             )
@@ -330,26 +348,18 @@ async def add_api_key_entry(
 async def add_vault_entry(
     access_token: str,
     site_name: str,
-    encrypted_blob: str,
-    iv: str,
-    username_hint: str | None = None,
     login_url: str | None = None,
+    **sealed,
 ) -> dict:
     """
     POST /vault — store a new encrypted site entry.
 
-    The blob and IV are produced locally with ``encrypt_credentials``. The
-    server never sees the plaintext password. A 409 raises
+    ``sealed`` is what ``entries.seal`` returned. The server never sees the
+    password or the username. A 409 raises
     :class:`VaultConflictError` and does not retry as an update: this function
     never calls PUT.
     """
-    body = {
-        "site_name": site_name,
-        "encrypted_blob": encrypted_blob,
-        "iv": iv,
-        "username_hint": username_hint,
-        "login_url": login_url,
-    }
+    body = {"site_name": site_name, "login_url": login_url, **sealed}
 
     async def _call(token: str):
         async with httpx.AsyncClient() as client:
@@ -373,7 +383,7 @@ async def add_vault_entry(
 async def check_site_exists(access_token: str, site_name: str) -> dict:
     """
     GET /vault/proxy/check/{site_name} — verify a credential is stored.
-    Returns exists bool and username_hint — never the password.
+    Returns whether it exists — never the password.
     """
     async def _call(token: str):
         async with httpx.AsyncClient() as client:

@@ -9,6 +9,29 @@ contract calls newest, so the two cannot silently drift apart.
 
 Releases up to and including 0.4.6 predate this file — see the [GitHub releases](https://github.com/psam-717/psamvault-mcp/releases).
 
+## 0.8.0
+
+### Upgrade notes
+
+psamvault 0.9 moves your account to a new encryption at the next `psamvault login`. This release reads and
+writes what that version stores.
+
+- **Update this together with psamvault 0.9.** An older psamvault-mcp cannot read an entry you save after the
+  move. The call fails, and nothing is lost.
+- **Nothing changes until you log in with psamvault 0.9.** Accounts that have not moved work as before.
+- **Every machine that runs an agent needs both.** The move signs out your other machines.
+
+### Changed
+
+- feat(crypto): entries on encryption version 2 are read and written. Such an entry is encrypted together with your account, its kind and its id, and its name is sealed inside. When the server answers with a different entry, the call is refused before the secret is used.
+- feat(credentials): for a version 2 entry only the login URL sealed inside counts as the site's address, and only the sealed service name as an API key's service. The readable copies beside the entry are the server's word, and could have sent a secret to another host.
+- feat(vault): `list_vault_sites` and `check_credential_exists` read the username from the encrypted entry, and `list_vault_sites` returns every site instead of the first 50.
+- feat(vault): `generate_and_store_password` no longer sends a readable copy of the username.
+
+### Tests
+
+- test(crypto): fixed vectors that the psamvault CLI's tests read too.
+
 ## 0.7.0
 
 ### Upgrade notes

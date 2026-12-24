@@ -112,7 +112,7 @@ async def test_success_returns_no_password_and_writes_an_audit_row(
     assert creds["username"] == "ada"
     assert creds["notes"] == "desk drawer"
     assert creds["password"] == password
-    assert body["username_hint"] == "ada"
+    assert "ada" not in json.dumps(body)
     rows = _rows()
     assert len(rows) == 1
     row = rows[0]
