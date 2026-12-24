@@ -80,8 +80,8 @@ def redact_url(url: str, secret: str, *, username: str | None = None) -> str:
     """``url`` without the secret, however it is percent-encoded.
 
     A URL can escape any character, in either case and more than once, so a list
-    of forms is not enough. When only the decoded URL shows the secret, the whole
-    URL is replaced. Unchanged when the secret is not in it.
+    of forms is not enough. When only the decoded URL shows the secret, or it is
+    escaped too many times to tell, the whole URL is replaced. Unchanged when the secret is not in it.
     """
     shown = redact_text(url, secret, username=username)
     if not secret:
@@ -95,6 +95,8 @@ def redact_url(url: str, secret: str, *, username: str | None = None) -> str:
             if decoded == text:
                 break
             text = decoded
+        else:
+            return "[REDACTED URL]"
     return shown
 
 
