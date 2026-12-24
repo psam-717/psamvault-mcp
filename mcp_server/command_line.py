@@ -510,7 +510,7 @@ def _check_words(parsed: Parsed, variables: Mapping[str, str]) -> None:
         if _starts_a_shell(rest, variables):
             parsed.add("shell-program")
         program = real_program(rest, variables)
-        if program and any(
+        if parsed.posix and program and any(
             piece.var is None and not piece.quoted and _GLOB_PROGRAM.search(piece.text)
             for piece in program[0].pieces
         ):
@@ -558,12 +558,21 @@ def real_program(words: list[Word], variables: Mapping[str, str]) -> list[Word]:
 
     Leaves out ``NAME=value`` prefixes and launchers such as ``env`` and ``timeout``.
     """
+    return _launched(words, variables)[0]
+
+
+def _launched(words: list[Word], variables: Mapping[str, str]) -> tuple[list[Word], bool]:
+    """The words from the program that runs, and whether ``env -S`` makes that program out of one word."""
     rest = _skip_assignments(words)
+    splits = False
     while rest and program_name(spelled(rest[0], variables)) in _LAUNCHERS:
-        valued, before = _LAUNCHERS[program_name(spelled(rest[0], variables))]
+        launcher = program_name(spelled(rest[0], variables))
+        valued, before = _LAUNCHERS[launcher]
         index = 1
         while index < len(rest):
             text = spelled(rest[index], variables)
+            if launcher == "env" and re.match(r"-[A-Za-z0-9]*S|--s", text):
+                splits = True
             if text in valued:
                 index += 2
             elif text.startswith("-") or is_assignment(rest[index]):
@@ -571,7 +580,7 @@ def real_program(words: list[Word], variables: Mapping[str, str]) -> list[Word]:
             else:
                 break
         rest = rest[index + before:]
-    return rest
+    return rest, splits
 
 
 def spelled(word: Word, variables: Mapping[str, str]) -> str:
@@ -604,12 +613,10 @@ def split_variables(words: list[Word], variables: Mapping[str, str]) -> list[Wor
 
 def _starts_a_shell(words: list[Word], variables: Mapping[str, str]) -> bool:
     """``sh -c``, ``cmd /c`` or a PowerShell command, also behind ``env`` or ``timeout``."""
-    if any(
-        word.raw in ("-S", "--split-string") or word.raw.startswith("--split-string=")
-        for word in words[1:]
-    ) and program_name(spelled(words[0], variables)) == "env":
+    launched, splits = _launched(words, variables)
+    if splits:
         return True
-    rest = [spelled(word, variables) for word in real_program(words, variables)]
+    rest = [spelled(word, variables) for word in launched]
     if not rest:
         return False
     name = program_name(rest[0])

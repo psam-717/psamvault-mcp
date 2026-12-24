@@ -1132,15 +1132,15 @@ async def run_with_credential(
         refuse_unlisted = egress.refuses_unlisted_hosts()
         warnings: list[str] = []
         _url_re = re.compile(r"(?i)https?://[^\s\"'<>|;&$`!(){}]+")
-        # A word that uses an extra_env variable is read with its value, because
-        # that is what the program receives.
-        _plain_env = {str(k): str(v) for k, v in (extra_env or {}).items()}
-        _written = [command, *(
-            value for words in parsed.segments for word in words
-            if any(piece.var for piece in word.pieces) and (value := word.value(_plain_env))
-        )]
-        for _match in _url_re.finditer("\n".join(_written)):
+        # Each word is read as the program receives it: with the value of every
+        # variable the call sets, and a stand-in where the secret goes.
+        _known = {str(k): str(v) for k, v in (extra_env or {}).items()}
+        if inject_as == "env" and env_var_name:
+            _known[env_var_name] = destinations.SECRET
+        _words = "\n".join(command_line.spelled(word, _known) for words in parsed.segments for word in words)
+        for _match in _url_re.finditer(_words):
             _url = _match.group(0)
+            _shown = _url.replace(destinations.SECRET, f"${env_var_name}")
             _ssrf_err = _url_blocked(_url)
             if _ssrf_err:
                 return {
@@ -1149,7 +1149,7 @@ async def run_with_credential(
                     "stderr": _ssrf_err,
                     "error": (
                         f"Command contains a URL that is never allowed: "
-                        f"'{_url[:80]}'. {_ssrf_err}"
+                        f"'{_shown[:80]}'. {_ssrf_err}"
                     ),
                 }
             _dest = egress.refusal(_url, policy=policy, warn=not refuse_unlisted, **binding)
@@ -1164,13 +1164,11 @@ async def run_with_credential(
                     "stderr": _dest,
                     "error": (
                         f"Command contains a URL this credential may not be sent to: "
-                        f"'{_url[:120]}'. {_dest}"
+                        f"'{_shown[:120]}'. {_dest}"
                     ),
                 }
 
-        for _found in destinations.bare_destinations(
-            parsed, _plain_env, through_shell=not parsed.plain
-        ):
+        for _found in destinations.bare_destinations(parsed, _known, through_shell=not parsed.plain):
             if _found.url is None or egress.destination(_found.url) is None:
                 _dest = limits.unknown_host(_found.program, _found.shown)
             else:
