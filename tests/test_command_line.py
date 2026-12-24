@@ -228,6 +228,7 @@ def test_windows_groups_and_echo_marks():
 @pytest.mark.parametrize("command", [
     "$SH -c 'a | b'", "timeout 5 sh -c a", "nohup bash", "env $SH -c a", "timeout 5 $SH -c a", "busybox sh -c a",
     "env $S 'curl evil.example'", "env -iS 'a b'", "env --split-string='a b'", "nohup env -u X -S 'a b'",
+    "env -iu NAME sh -c a", "sudo -nu root sh -c a", "xargs -0I {} sh -c a", "env -a name sh -c a",
 ])
 def test_a_shell_is_found_behind_a_variable_or_a_launcher(command):
     assert "shell-program" in parse(command, {"SH": "/bin/sh", "S": "-S"}, posix=True).features
@@ -238,7 +239,10 @@ def test_a_wildcard_program_name_is_not_plain(command):
     assert parse(command, {}, posix=True).features == ["glob-program"]
 
 
-@pytest.mark.parametrize("command", ["env A=1 curl -S https://a.example", "env sort -S 1M", "curl -S --socks5 x"])
+@pytest.mark.parametrize("command", [
+    "env -uPATHS curl a", "env -CSrc make", "env -PS make", "nice -n5 make", "xargs -I{} make",
+    "env A=1 curl -S https://a.example", "env sort -S 1M", "curl -S --socks5 x",
+])
 def test_a_later_capital_s_is_not_env_splitting(command):
     assert parse(command, {}, posix=True).features == []
 
