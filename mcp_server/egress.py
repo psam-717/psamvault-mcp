@@ -304,6 +304,18 @@ def _roots(hosts: list[str]) -> str:
     return ", ".join(roots)
 
 
+def destination(url: str) -> str | None:
+    """The host an http(s) ``url`` names, normalised. None when it has no usable one."""
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").strip(".").lower()
+        if parsed.scheme not in ("http", "https") or not host:
+            return None
+        return host.encode("idna").decode("ascii") if ":" not in host else host
+    except (UnicodeError, ValueError):
+        return None
+
+
 def refusal(
     url: str,
     *,
@@ -317,21 +329,13 @@ def refusal(
     """Why ``url`` is outside this secret's hosts. None when it is one of them.
 
     The text is a refusal, or with ``warn`` the warning for a call that goes
-    ahead. A URL with no usable host is described the same way in both.
+    ahead. A URL with no usable host gets the same error either way: callers
+    reject it with :func:`destination` first.
 
     Does not apply the SSRF block. Callers reject loopback and private targets
     first; an allow_hosts entry cannot turn that off.
     """
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        return "target_url must be an absolute http or https URL."
-    target = parsed.hostname
-    if target:
-        target = target.strip(".").lower()
-        try:
-            target = target.encode("idna").decode("ascii")
-        except UnicodeError:
-            target = None
+    target = destination(url)
     if not target:
         return "target_url must be an absolute http or https URL with a hostname."
 
