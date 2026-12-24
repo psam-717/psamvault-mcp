@@ -23,7 +23,7 @@ HTTP status, an exit code) — and **no secret appears in your output, your file
 The server provides these flows:
 
 - **`browser_login`** — Opens a real Chromium browser, navigates to the site, fills credentials directly in the browser process. The agent only sees whether login succeeded.
-- **`use_credential`** — Authenticated HTTP, only to that entry's own site or the API key's service (or a host a human allowed in `~/.psamvault/policy.json`). Any other host is refused. The response is scrubbed of the secret; that scrub is defence in depth.
+- **`use_credential`** — Authenticated HTTP to that entry's own site or the API key's service (or a host a human allowed in `~/.psamvault/policy.json`). Any other host adds a `warning` to the result, or is refused under `mcp_use` `enforce`. The response is scrubbed of the secret; that scrub is defence in depth.
 - **`run_with_credential`** — A CLI that reads a token from the environment or stdin. `http(s)` URLs in the command follow the same host rule. Output is scrubbed of the secret and its common encodings, including reversed text. A command with no URL is not host-checked.
 - **`generate_and_store_password`** — Generates a password and stores it as a new vault site entry. The password is never returned. An existing site is refused; the human runs `psamvault update`.
 - **`scan_and_protect`** — Scans a project directory for `.env` files, detects secrets using pattern matching, encrypts them into the psamvault vault, and replaces plaintext with `psamvault:KEY_NAME` placeholders.
@@ -68,7 +68,7 @@ Once connected, these tools become available (prefixed `mcp_psamvault_*` in Herm
 | `list_api_keys` | `project_name: str (optional)` | List stored API key names with service hints | Returns names only, no key values |
 | `check_credential_exists` | `site_name: str` | Check if credential exists | Returns boolean + username hint |
 | `get_username_for_site` | `site_name: str` | Get stored username | Returns username, never password |
-| `use_credential` | `site_name, target_url, method, inject_as, fields, header_name, body, extra_headers` | Authenticated HTTP to the entry's site or the key's service. `target_url` is an absolute http(s) URL. Other hosts are refused | ❗ Secret is not a result field; response is scrubbed. Host check is the boundary |
+| `use_credential` | `site_name, target_url, method, inject_as, fields, header_name, body, extra_headers` | Authenticated HTTP to the entry's site or the key's service. `target_url` is an absolute http(s) URL. Other hosts add a `warning`, or are refused under `enforce` | ❗ Secret is not a result field; response is scrubbed. Host check is the boundary |
 | `browser_login` | `site_name, login_url, selectors, timeout_ms` | Log into website via browser | ❗ Fills directly in browser |
 | `run_with_credential` | `site_name, command, inject_as, env_var_name, extra_env, workdir, timeout` | CLI with the credential in env or stdin. URLs in the command are host-checked | ❗ Output scrubbed (raw, reversed, encodings). Scrub is not the boundary |
 | `generate_and_store_password` | `site_name, username, notes, length, upper, lower, digits, symbols` | Generate a password and store a new site entry. Default length 20, max 128. Safe symbols by default | ❗ Password is never returned. Refuses an existing site |
@@ -146,11 +146,12 @@ Supported injection modes:
 - `api_key_header` — Custom header name with API key value
 - `basic_auth` — `Authorization: Basic base64(user:pass)`
 
-The call is refused unless the host is that entry's own site (a site password: its registrable domain
-and subdomains) or the API key's service hosts, or a host a human listed under
-`entries["<entry>"].allow_hosts` in `~/.psamvault/policy.json`. There is no parameter that grants a
-host. An API key with no known service host stays refused until a human allows one. A redirect off an
-allowed host is refused and not followed. `target_url` must include `https://` (or `http://`). Do not
+The host belongs to that entry's own site (a site password: its registrable domain and subdomains), to
+the API key's service, or to the hosts a human allowed with `psamvault policy allow-host <entry>
+<host>`. On any other host, `mcp_use` `enforce` refuses the call. Every other mode, including the
+default, makes it and adds a `warning` to the result. Tell the user what the warning says and do not run
+the command yourself. There is no parameter that grants a host. A redirect to another site never carries
+the secret. `target_url` must include `https://` (or `http://`). Do not
 send the secret to an echo service or any other unrelated host to read it back. The response body and
 headers are scrubbed of the secret and its common encodings; that scrub is defence in depth.
 
@@ -196,7 +197,7 @@ When the user needs to run a CLI tool that requires credentials:
    )
    ```
 
-3. **Stdout and stderr are scrubbed** of the raw secret, the reversed text, the 8-character prefix, and the common encodings (base64, urlsafe base64, URL-encoding, hex, the basic-auth blob) before they are returned. That scrub is defence in depth. Every `http(s)` URL in the command must stay on the entry's site or the key's service, or on a host a human allowed; any other URL is refused and the command does not run. A command with no URL (`twine upload`, `git push`, `npm publish`) is not host-checked.
+3. **Stdout and stderr are scrubbed** of the raw secret, the reversed text, the 8-character prefix, and the common encodings (base64, urlsafe base64, URL-encoding, hex, the basic-auth blob) before they are returned. That scrub is defence in depth. Every `http(s)` URL in the command belongs on the entry's site or the key's service, or on a host a human allowed; any other URL adds a `warning` to the result, or under `enforce` is refused and the command does not run. A command with no URL (`twine upload`, `git push`, `npm publish`) is not host-checked.
 4. **The child is always an agent to the CLI.** `PSAMVAULT_AGENT=1` is set after `extra_env`, so `0` or an empty value cannot clear it. The CLI reveal gate then refuses `get`, `ak-get`, `note-get`, and `export --plaintext`. Obvious other dump spellings (`export` without `--plaintext`, `dashboard`, `generate`, `generate-codes`, `backup create`, `backup rotate`, `list`, `search`, and `cat`/`type` of a `.psamvault` path, as `psamvault` or `pv`) are refused first. That list is a convenience, not the boundary. A spelling it misses still runs and still sees `PSAMVAULT_AGENT=1`. Do not use this tool to print a different vault secret. Full isolation needs a separate OS user.
 
 Supported injection modes:
@@ -294,7 +295,7 @@ Notes:
 6. **Expecting an exported variable to appear mid-session** — the host reads `.env` at process start. Restart the session before testing the consumer, and verify with a real call rather than by reading the file.
 7. **Expecting a duplicate on re-export** — `export_key_to_env_file` updates in place, so a second run returns `action: updated`. Two `KEY=` lines in the file means something else wrote them.
 8. **Mixing up site name vs API key name** — `use_credential` checks API key entries first, then vault password entries. If you need an API key but stored it as a site password, it still works as fallback.
-9. **Sending a secret to a host it does not belong to** — `use_credential("github.com", "https://httpbin.org/anything")` is refused. Relay the error. A human allows the host by editing `~/.psamvault/policy.json`; you do not edit that file and you do not retry against another host. A key with no known service host (no verify recipe, no hostname in its name or service) is refused until they do.
+9. **Sending a secret to a host it does not belong to** — `use_credential("github.com", "https://httpbin.org/anything")` adds a `warning`, and under `enforce` is refused. Do not make a call like that. When a warning names a host the user really uses, relay it: a human allows the host with `psamvault policy allow-host <entry> <host>`. You do not run that command, edit `~/.psamvault/policy.json`, or retry against another host.
 10. **Server not running** — MCP tools return connection errors if the host has not started the server. Stdio is the only transport: Hermes starts `psamvault-mcp` on connect and speaks MCP on stdin/stdout. The entry point has no `--http`, `--port`, or `--host` flag, and nothing in the package serves HTTP. A bare `psamvault-mcp` in a terminal waits on stdin; use `--version` or `--help` for a smoke test.
 11. **Token expiry** — The access token has ~1 hour lifetime. psamvault-mcp auto-refreshes via `api_client.py`, but if the server has been running for hours without use, the initial call might need a refresh cycle. The `api_client` handles 401 → refresh → retry automatically.
 
@@ -341,7 +342,7 @@ Tell users they can say things like:
 - **Stdio transport (default)**: Hermes manages the process lifecycle. No manual server start needed.
 - **OS keychain auth**: The VEK (Vault Encryption Key) is stored in the OS keychain by the psamvault CLI at login time.
 - **MCP use, then host binding.** Tools that decrypt a secret check `mcp_use` in `~/.psamvault/policy.json` before decryption. `audit` (the default when the key is absent) records the use and allows it, and does not ask. `enforce` refuses a tool that is not in `allow_tools`, and asks in chat only when `ask_each_time` is true; a missing answer refuses the use. `off` records the use and does not consult the list. A result that starts with `STOP` is final for that call: relay it, including `psamvault policy allow-tool <entry> <tool>` when the tool is not listed, and do not retry or edit `policy.json`. Discovery tools are not gated. `generate_and_store_password` is not gated and does write one audit row; the password is not on the row. There is no separate consent dialog on `audit` or `off`. The in-chat ask exists only for an allowed use under `enforce` when `ask_each_time` is true.
-- **Host binding**: after that check allows the use, a stored secret goes only to the entry's own site, the API key's service hosts, or `allow_hosts` in `~/.psamvault/policy.json`. Redirects are checked one hop at a time.
+- **Host binding**: after that check allows the use, the host is compared with the entry's own site, the API key's service hosts, and `allow_hosts` in `~/.psamvault/policy.json`. Any other host is refused under `enforce` and adds a `warning` in the other modes. Redirects are checked one hop at a time, and the secret does not follow one to another site.
 - **Output scrubbing**: `use_credential` responses and `run_with_credential` stdout/stderr are scrubbed of the secret in its raw form, reversed text, and common encodings. That is defence in depth. The host check is the boundary for where the injected secret may go. A different vault secret is refused by `PSAMVAULT_AGENT=1` on the child (the CLI reveal gate) and, for the obvious spellings, by the command list. The list is a convenience. Full isolation needs a separate OS user.
 
 <!-- /section:usage/architecture -->

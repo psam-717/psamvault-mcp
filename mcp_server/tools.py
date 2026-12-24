@@ -185,38 +185,22 @@ def _binding_kwargs(
     }
 
 
-def _hop_blocked(url: str, previous: str | None, assess) -> dict | None:
-    """SSRF, then destination binding, for one request URL.
+def _hop_blocked(url: str, previous: str | None) -> dict | None:
+    """Reject a URL that no mode allows: not http(s), or an internal address.
 
     SSRF wins over allow_hosts: a private or loopback target is refused even
     when a human listed it. ``previous`` is set when ``url`` is a redirect.
     """
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not (parsed.hostname or "").strip():
-        message = "target_url must be an absolute http or https URL."
-        if previous:
-            message = f"Refused to follow a redirect from {previous!r} to {url!r}. {message}"
-        return {"error": message}
-    ssrf_error = _reject_internal_target(url)
-    if ssrf_error:
-        if previous:
-            return {
-                "error": (
-                    f"Refused to follow a redirect from {previous!r} to {url!r}. {ssrf_error}"
-                )
-            }
-        return {"error": ssrf_error}
-    reason = assess(url)
-    if reason:
-        if previous:
-            return {
-                "error": (
-                    f"Refused to follow a redirect from {previous!r} to {url!r} "
-                    f"with the credential attached. {reason}"
-                )
-            }
-        return {"error": reason}
-    return None
+        reason = "target_url must be an absolute http or https URL."
+    else:
+        reason = _reject_internal_target(url)
+    if not reason:
+        return None
+    if previous:
+        reason = f"Refused to follow a redirect from {previous!r} to {url!r}. {reason}"
+    return {"error": reason}
 
 
 logger = get_logger()
@@ -545,13 +529,14 @@ async def use_credential(
     is not a result field.
 
     The credential is looked up first in the API key entries, then in the
-    vault entries (site passwords). A site password is sent only to that
-    entry's own site. An API key is sent only to its service's hosts, or to
+    vault entries (site passwords). A site password belongs on that
+    entry's own site. An API key belongs on its service's hosts, or on
     a host a human has listed for the entry in ``~/.psamvault/policy.json``.
-    Anything else is refused. Redirects are checked the same way, one hop at
-    a time. Response bodies and headers are scrubbed of the secret and its
+    Any other host is refused when ``mcp_use`` is ``enforce``. Otherwise the
+    request is made and the result carries a ``warning``. Redirects are checked
+    one hop at a time, and the secret does not follow one to another site. Response bodies and headers are scrubbed of the secret and its
     common encodings; that scrub is defence in depth, and the host check is
-    the boundary.
+    the boundary under `enforce`.
 
     Args:
         site_name:    Name of the credential to use (API key name or site name).
@@ -641,16 +626,12 @@ async def use_credential(
         policy = egress.load_policy()
         binding = _binding_kwargs(site_name, encrypted_entry, decrypted, entry_type)
 
-        def _assess(url: str) -> str | None:
-            return egress.refusal(url, policy=policy, **binding)
+        refuse_unlisted = egress.refuses_unlisted_hosts()
 
-        headers: dict[str, str] = {}
-        if extra_headers:
-            headers.update(extra_headers)
         if inject_as == "bearer_token":
-            headers["Authorization"] = f"Bearer {credential_value}"
+            secret_header = ("Authorization", f"Bearer {credential_value}")
         elif inject_as == "api_key_header":
-            headers[header_name] = credential_value
+            secret_header = (header_name, credential_value)
         else:
             if entry_type == "vault":
                 username = basic_username
@@ -659,7 +640,12 @@ async def use_credential(
                 username = basic_username
                 password = decrypted.get("api_key", "")
             basic = base64.b64encode(f"{username}:{password}".encode()).decode()
-            headers["Authorization"] = f"Basic {basic}"
+            secret_header = ("Authorization", f"Basic {basic}")
+        plain_headers = {
+            k: v for k, v in (extra_headers or {}).items()
+            if k.lower() != secret_header[0].lower()
+        }
+        headers = {**plain_headers, secret_header[0]: secret_header[1]}
 
         # Each hop is checked before the secret is attached to it. httpx is not
         # asked to follow redirects: a cross-host redirect would otherwise keep
@@ -670,11 +656,33 @@ async def use_credential(
         current_body = body if method in ("POST", "PUT", "PATCH") else None
         previous: str | None = None
         response = None
+        warnings: list[str] = []
         async with httpx.AsyncClient(follow_redirects=False) as client:
             for _hop in range(_MAX_REDIRECTS + 1):
-                blocked = _hop_blocked(current, previous, _assess)
+                blocked = _hop_blocked(current, previous)
                 if blocked:
                     return blocked
+                unlisted = egress.refusal(
+                    current, policy=policy, warn=not refuse_unlisted, **binding
+                )
+                if unlisted and refuse_unlisted:
+                    if previous:
+                        unlisted = (
+                            f"Refused to follow a redirect from {previous!r} to {current!r} "
+                            f"with the credential attached. {unlisted}"
+                        )
+                    return {"error": unlisted}
+                if unlisted and headers is not plain_headers:
+                    # The caller chose the first host. A redirect is the server's
+                    # choice, so it does not carry the secret to another site.
+                    if previous and not egress.host_covered_by(target_url, current):
+                        headers = plain_headers
+                        unlisted = (
+                            f"Warning: the credential was not sent to {current!r}, "
+                            f"a redirect from {previous!r}, because it is another site."
+                        )
+                    if unlisted not in warnings:
+                        warnings.append(unlisted)
                 response = await client.request(
                     method=current_method,
                     url=current,
@@ -728,12 +736,18 @@ async def use_credential(
                 if isinstance(item, dict)
             ]
 
-        return {
+        result = {
             "success": True,
             "status_code": response.status_code,
             "headers": visible_headers,
             "data": response_data,
         }
+        if warnings:
+            # A redirect URL is the server's text, so it can echo the secret.
+            result["warning"] = redact_text(
+                "\n".join(warnings), credential_value, username=basic_username
+            )
+        return result
 
     except Exception as e:
         logger.error("use_credential failed: %s", type(e).__name__)
@@ -1005,6 +1019,8 @@ async def run_with_credential(
         # see that.
         policy = egress.load_policy()
         binding = _binding_kwargs(site_name, encrypted_entry, decrypted, entry_type)
+        refuse_unlisted = egress.refuses_unlisted_hosts()
+        warnings: list[str] = []
         _url_re = re.compile(r"https?://[^\s\"'<>|;&$`!(){}]+")
         for _match in _url_re.finditer(command):
             _url = _match.group(0)
@@ -1019,7 +1035,11 @@ async def run_with_credential(
                         f"'{_url[:80]}'. {_ssrf_err}"
                     ),
                 }
-            _dest = egress.refusal(_url, policy=policy, **binding)
+            _dest = egress.refusal(_url, policy=policy, warn=not refuse_unlisted, **binding)
+            if _dest and not refuse_unlisted:
+                if _dest not in warnings:
+                    warnings.append(_dest)
+                continue
             if _dest:
                 return {
                     "exit_code": -1,
@@ -1043,6 +1063,8 @@ async def run_with_credential(
             timeout=timeout,
             username=basic_username,
         )
+        if warnings:
+            result["warning"] = "\n".join(warnings)
         return result
 
     except Exception as e:

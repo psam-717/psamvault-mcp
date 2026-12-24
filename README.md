@@ -38,7 +38,7 @@ Tools are grouped into three categories. Always start in **Entry & Orientation**
 | Tool | What it does |
 |------|-------------|
 | **`list_api_keys`** | Lists all stored API key names with service hints and project grouping — never returns key values |
-| **`use_credential`** | Authenticated HTTP to that entry's own site or the API key's service. Any other host is refused. The response is returned with the secret scrubbed out |
+| **`use_credential`** | Authenticated HTTP to that entry's own site or the API key's service. Any other host gets a warning, or is refused under `mcp_use` `enforce`. The response is returned with the secret scrubbed out |
 | **`run_with_credential`** | A CLI that reads a token from the environment or stdin. URLs in the command are host-checked. Output is scrubbed of the secret and its common encodings |
 | **`scan_and_protect`** | Scans a project directory for `.env` files, encrypts secrets into psamvault, replaces plaintext with `psamvault:KEY` placeholders |
 | **`export_key_to_mcp_config`** | Exports a vault API key directly into a client MCP config file (Hermes — the only host whose config shape is verified) — auto-verifies HTTP keys before writing |
@@ -113,9 +113,9 @@ psamvault decrypts the credential locally, sends it only to that site
 
 Before any of that, `mcp_use` in `~/.psamvault/policy.json` decides whether the tool may use the secret at all. `audit` (the default when the key is absent) records the use and allows it, and does not ask. `enforce` refuses a tool that is not in `entries.<name>.allow_tools`, and asks in chat only when `ask_each_time` is true. `off` records the use and does not consult the list. A refusal starts with `STOP` and names `psamvault policy allow-tool <entry> <tool>` for a human. The check runs before decryption and before the host check. `get_version` reports the mode and, when the key is absent, the notice that a future release will default to enforce. Discovery tools are not gated. See [MCP use policy](docs/guides/mcp-use.md).
 
-A site password goes to the registrable domain of its site name or login URL, and to subdomains of that domain. An API key goes to hosts its service already names (a bundled verify recipe such as `github` → `api.github.com`, or a hostname in the service, the service hint, or the key name), including that registrable domain and its subdomains. Anything else is refused, including a redirect off an allowed host. An API key with no known service host is refused until a human adds the host under `entries["<entry>"].allow_hosts` in `~/.psamvault/policy.json` (mode 0600). There is no MCP parameter that grants a host. `target_url` must be an absolute `http` or `https` URL. Loopback and private addresses stay blocked.
+A site password goes to the registrable domain of its site name or login URL, and to subdomains of that domain. An API key goes to hosts its service already names (a bundled verify recipe such as `github` → `api.github.com`, or a hostname in the service, the service hint, or the key name), including that registrable domain and its subdomains. For any other host, `mcp_use` `enforce` refuses the call. Every other mode, including the default, makes the request and adds a `warning` to the result that names the command to run: `psamvault policy allow-host <entry> <host>` (psamvault 0.8.0 or later). A redirect to another site never carries the secret. There is no MCP parameter that grants a host. `target_url` must be an absolute `http` or `https` URL. Loopback and private addresses stay blocked.
 
-The response scrub (raw value, reversed text, base64, URL-encoding, hex, and the basic-auth blob) is defence in depth. The host check is the boundary.
+The response scrub (raw value, reversed text, base64, URL-encoding, hex, and the basic-auth blob) is defence in depth. The host check is the boundary under `enforce`.
 
 Supports three injection modes:
 - **Bearer token** — `Authorization: Bearer ***`
@@ -488,7 +488,7 @@ Tools are grouped by purpose so AI agents can find the right tool faster:
 | Tool | Description |
 |---|---|
 | `list_api_keys` | List stored API key names with service hints and project grouping (never key values). Optional `project_name` filter |
-| `use_credential` | Authenticated HTTP to the entry's own site or the API key's service — other hosts are refused; the response is scrubbed |
+| `use_credential` | Authenticated HTTP to the entry's own site or the API key's service — other hosts get a warning, or are refused under `enforce`; the response is scrubbed |
 | `run_with_credential` | CLI with the credential in env or stdin — URLs in the command are host-checked; output is scrubbed of the secret and its encodings |
 | `scan_and_protect` | Scan a project for `.env` secrets, encrypt them into psamvault, replace with placeholders. Supports `project_name` for per-project namespacing |
 | `export_key_to_mcp_config` | Export a vault API key into a client MCP config file (Hermes — the only host whose config shape is verified) — auto-verifies HTTP keys before write, with `skip_verify` / `verify_url` overrides |
