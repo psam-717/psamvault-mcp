@@ -510,9 +510,9 @@ async def test_a_redirect_to_another_site_does_not_carry_the_secret(
     httpx_mock.add_response(
         url="https://api.github.com/start",
         status_code=302,
-        headers={"Location": f"https://httpbin.org/get?echo={API_KEY}"},
+        headers={"Location": "https://httpbin.org/get"},
     )
-    httpx_mock.add_response(url=f"https://httpbin.org/get?echo={API_KEY}", json={"ok": True})
+    httpx_mock.add_response(url="https://httpbin.org/get", json={"ok": True})
 
     result = await tools.use_credential(
         "gh-prod",
@@ -529,6 +529,45 @@ async def test_a_redirect_to_another_site_does_not_carry_the_secret(
     assert request.headers["X-Trace"] == "kept"
     assert "Authorization" not in request.headers
     assert "X-Api-Key" not in request.headers
+
+
+@pytest.mark.parametrize("policy", [None, "enforce"])
+@pytest.mark.parametrize("secret", [API_KEY, "DUMMY\\key'7f3a9c-LEAKCHECK"])
+async def test_a_redirect_that_echoes_the_secret_to_another_site_is_refused(
+    mock_tool_deps, httpx_mock: HTTPXMock, policy, secret
+):
+    """Following it would send the secret in the URL. The error must not repeat it."""
+    if policy:
+        _enforce("gh-prod")
+    _mock_api_key(httpx_mock, "gh-prod", service="github", api_key=secret)
+    httpx_mock.add_response(
+        url="https://api.github.com/start",
+        status_code=302,
+        headers={"Location": f"https://httpbin.org/get?echo={secret}"},
+    )
+
+    result = await tools.use_credential("gh-prod", "https://api.github.com/start")
+
+    assert "Refused to follow a redirect" in result["error"]
+    assert secret not in result["error"]
+    assert repr(secret)[1:-1] not in result["error"]
+    assert not _sent_to(httpx_mock, "httpbin.org")
+
+
+async def test_a_redirect_to_an_internal_address_does_not_repeat_the_secret(
+    mock_tool_deps, httpx_mock: HTTPXMock
+):
+    _mock_api_key(httpx_mock, "gh-prod", service="github", api_key=API_KEY)
+    httpx_mock.add_response(
+        url="https://api.github.com/start",
+        status_code=302,
+        headers={"Location": f"http://127.0.0.1/{API_KEY}"},
+    )
+
+    result = await tools.use_credential("gh-prod", "https://api.github.com/start")
+
+    assert "loopback" in result["error"] or "private IP" in result["error"]
+    assert API_KEY not in result["error"]
 
 
 async def test_a_redirect_inside_an_unlisted_site_keeps_working(
@@ -568,6 +607,45 @@ async def test_a_command_url_to_an_unlisted_host_runs_with_a_warning(
     assert result["warning"].count("allow-host openai-prod api.openai.com") == 1
 
 
+@pytest.mark.parametrize(
+    "host",
+    [
+        "localhost.", "127.0.0.1.", "127.1", "2130706433", "0x7f.0.0.1", "0.0.0.0", "10.1",
+        "[::ffff:127.0.0.1]", "[::ffff:10.0.0.1]", "[::]", "[fe80::1]", "printer.local.",
+    ],
+)
+async def test_an_internal_address_is_refused_however_it_is_spelled(
+    mock_tool_deps, httpx_mock: HTTPXMock, host
+):
+    _mock_api_key(httpx_mock, "openai-prod", service="OpenAI", api_key=API_KEY)
+
+    result = await tools.use_credential("openai-prod", f"http://{host}/latest")
+
+    assert "SSRF protection" in result["error"]
+    assert not [r for r in httpx_mock.get_requests() if "/latest" in str(r.url)]
+
+
+@pytest.mark.parametrize("host", ["8.8.8.8", "[2606:4700::1111]", "api.openai.com."])
+async def test_a_public_address_is_not_mistaken_for_an_internal_one(host):
+    assert tools._url_blocked(f"https://{host}/v1") is None
+
+
+@pytest.mark.parametrize("url", ["https://a..example/v1", "https://" + "a" * 64 + ".example/v1"])
+async def test_a_url_with_no_valid_hostname_never_gets_the_secret(
+    mock_tool_deps, httpx_mock: HTTPXMock, url
+):
+    _mock_api_key(httpx_mock, "openai-prod", service="OpenAI", api_key=API_KEY, copies=2)
+
+    request = await tools.use_credential("openai-prod", url)
+    command = await tools.run_with_credential(
+        site_name="openai-prod", command=f"echo {url}", inject_as="env", env_var_name="KEY"
+    )
+
+    assert "valid hostname" in request["error"]
+    assert "valid hostname" in command["error"]
+    assert command["exit_code"] == -1
+
+
 async def test_a_command_url_to_an_internal_address_is_still_refused(
     mock_tool_deps, httpx_mock: HTTPXMock
 ):
@@ -581,7 +659,8 @@ async def test_a_command_url_to_an_internal_address_is_still_refused(
     )
 
     assert result["exit_code"] == -1
-    assert "internal address" in result["error"]
+    assert "never allowed" in result["error"]
+    assert "loopback" in result["error"]
 
 
 async def test_echoed_secret_is_scrubbed_in_common_encodings(mock_tool_deps, httpx_mock: HTTPXMock):

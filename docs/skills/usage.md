@@ -150,8 +150,8 @@ The host belongs to that entry's own site (a site password: its registrable doma
 the API key's service, or to the hosts a human allowed with `psamvault policy allow-host <entry>
 <host>`. On any other host, `mcp_use` `enforce` refuses the call. Every other mode, including the
 default, makes it and adds a `warning` to the result. Tell the user what the warning says and do not run
-the command yourself. There is no parameter that grants a host. A redirect to another site never carries
-the secret. `target_url` must include `https://` (or `http://`). Do not
+the command yourself. There is no parameter that grants a host. A redirect never carries
+the secret to another site that is not listed. `target_url` must include `https://` (or `http://`). Do not
 send the secret to an echo service or any other unrelated host to read it back. The response body and
 headers are scrubbed of the secret and its common encodings; that scrub is defence in depth.
 
@@ -342,7 +342,7 @@ Tell users they can say things like:
 - **Stdio transport (default)**: Hermes manages the process lifecycle. No manual server start needed.
 - **OS keychain auth**: The VEK (Vault Encryption Key) is stored in the OS keychain by the psamvault CLI at login time.
 - **MCP use, then host binding.** Tools that decrypt a secret check `mcp_use` in `~/.psamvault/policy.json` before decryption. `audit` (the default when the key is absent) records the use and allows it, and does not ask. `enforce` refuses a tool that is not in `allow_tools`, and asks in chat only when `ask_each_time` is true; a missing answer refuses the use. `off` records the use and does not consult the list. A result that starts with `STOP` is final for that call: relay it, including `psamvault policy allow-tool <entry> <tool>` when the tool is not listed, and do not retry or edit `policy.json`. Discovery tools are not gated. `generate_and_store_password` is not gated and does write one audit row; the password is not on the row. There is no separate consent dialog on `audit` or `off`. The in-chat ask exists only for an allowed use under `enforce` when `ask_each_time` is true.
-- **Host binding**: after that check allows the use, the host is compared with the entry's own site, the API key's service hosts, and `allow_hosts` in `~/.psamvault/policy.json`. Any other host is refused under `enforce` and adds a `warning` in the other modes. Redirects are checked one hop at a time, and the secret does not follow one to another site.
+- **Host binding**: after that check allows the use, the host is compared with the entry's own site, the API key's service hosts, and `allow_hosts` in `~/.psamvault/policy.json`. Any other host is refused under `enforce` and adds a `warning` in the other modes. Redirects are checked one hop at a time, and the secret does not follow one to another site that is not listed.
 - **Output scrubbing**: `use_credential` responses and `run_with_credential` stdout/stderr are scrubbed of the secret in its raw form, reversed text, and common encodings. That is defence in depth. The host check is the boundary for where the injected secret may go. A different vault secret is refused by `PSAMVAULT_AGENT=1` on the child (the CLI reveal gate) and, for the obvious spellings, by the command list. The list is a convenience. Full isolation needs a separate OS user.
 
 <!-- /section:usage/architecture -->

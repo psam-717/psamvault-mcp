@@ -65,8 +65,8 @@ consult the list). On an allow, psamvault decrypts the credential locally and ch
 should go to that entry's own site (a site password: the registrable domain and its subdomains),
 to the API key's service hosts, or to a host a human has listed for the entry in
 `~/.psamvault/policy.json`. Under `enforce` anything else is refused. In the other modes the request
-is made and the result says which command allows the host. A redirect to another site never carries
-the secret. The response comes back with the secret scrubbed out. Supported injection modes:
+is made and the result says which command allows the host. A redirect never carries
+the secret to another site that is not listed. The response comes back with the secret scrubbed out. Supported injection modes:
 `bearer_token` (`Authorization: Bearer ***`), `api_key_header` (`<header_name>: <value>`), and
 `basic_auth` (`Authorization: Basic ***`). `target_url` must be an absolute `http` or `https` URL.
 
