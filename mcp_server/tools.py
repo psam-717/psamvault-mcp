@@ -599,8 +599,8 @@ async def use_credential(
     request is made and the result carries a ``warning``. Redirects are checked
     one hop at a time, and the secret does not follow one to another site that
     nobody listed. Response bodies and headers are scrubbed of the secret and its
-    common encodings; that scrub is defence in depth, and the host check is
-    the boundary under `enforce`.
+    common encodings; that scrub is defence in depth, and the host check
+    is the boundary.
 
     Args:
         site_name:    Name of the credential to use (API key name or site name).

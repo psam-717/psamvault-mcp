@@ -23,7 +23,7 @@ smoke-test with **`psamvault-mcp --version`** or **`psamvault-mcp --help`**
 | `list_api_keys(project_name)` | List stored API key names with optional project filter |
 | `check_credential_exists(site_name)` | Check if a credential is stored for a site |
 | `get_username_for_site(site_name)` | Get the stored username (never the password) |
-| `use_credential(site_name, target_url, method, inject_as, fields)` | Authenticated HTTP to the entry's own site or the API key's service. Other hosts get a warning, or are refused under `enforce` |
+| `use_credential(site_name, target_url, method, inject_as, fields)` | Authenticated HTTP to the entry's own site or the API key's service. Other hosts are refused, or get a warning when `mcp_use` is `audit` |
 | `browser_login(site_name)` | Open a browser and log into a website — credentials filled silently |
 | `generate_and_store_password(site_name, username, notes, length, upper, lower, digits, symbols)` | Generate a password and store a new site entry. The password is never returned. An existing site is refused |
 | `scan_and_protect(project_dir, patterns, project_name)` | Scan a project for `.env` secrets, encrypt them into psamvault |
@@ -81,7 +81,7 @@ use_credential(
 )
 ```
 
-The credential value is not a result field. `target_url` must be an absolute http or https URL. The secret belongs on that entry's own site (a site named `github.com` covers `api.github.com`), on the API key's service hosts, or on a host a human allowed with `psamvault policy allow-host <entry> <host>`. For any other host, `mcp_use` `enforce` refuses the call; every other mode, including the default, makes it and adds a `warning` to the result. Tell the user what the warning says. A redirect never carries the secret to another site that is not listed. There is no MCP parameter that grants a host. Do not edit `~/.psamvault/policy.json`. The response is scrubbed of the secret; that scrub is defence in depth, and the host check is the boundary under `enforce`.
+The credential value is not a result field. `target_url` must be an absolute http or https URL. The secret belongs on that entry's own site (a site named `github.com` covers `api.github.com`), on the API key's service hosts, or on a host a human allowed with `psamvault policy allow-host <entry> <host>`. Any other host is refused, unless `mcp_use` is `audit` or `off`: then the call is made and the result has a `warning`. Tell the user what the warning says. A redirect never carries the secret to another site that is not listed. There is no MCP parameter that grants a host. Do not edit `~/.psamvault/policy.json`. The response is scrubbed of the secret; that scrub is defence in depth, and the host check is the boundary.
 
 ### 5. Protecting `.env` files
 
@@ -132,7 +132,7 @@ The credential is **decrypted locally** and injected into the subprocess. Every 
 
 **Key parameters:**
 - `site_name`: API key name (e.g. "pypi") or vault site name (e.g. "github.com")
-- `command`: Shell command to run with the credential injected
+- `command`: Program and arguments to run with the credential injected
 - `inject_as`: `"env"` (default) or `"stdin"`
 - `env_var_name`: Required when `inject_as="env"`. The env var name (e.g. `"TWINE_PASSWORD"`)
 - `extra_env`: Optional non-sensitive extra env vars
@@ -146,8 +146,8 @@ These rules are non-negotiable:
 - **NEVER ask the user to paste a credential into the chat.** Use `use_credential`, `browser_login`, or `run_with_credential` instead — the credential stays server-side.
 - **NEVER print a raw credential value.** If you somehow have one, stop and use the MCP tools.
 - **ALWAYS use MCP tools for credential operations.** Do not try to read `~/.psamvault/` files or environment variables containing secrets.
-- **A result that starts with `STOP` is a refusal.** `mcp_use` is checked before decryption. `audit` (the default when the key is absent) records and allows and does not ask. `enforce` refuses a tool that is not listed and asks only when `ask_each_time` is true. `off` records and does not consult the list. Relay the human command (`psamvault policy allow-tool <entry> <tool>` when the tool is not listed). Do not edit `policy.json`, do not run `psamvault`, and do not try another tool.
-- **The `use_credential` tool returns the HTTP response, after scrubbing the secret out of the body and headers.** A host that is not the entry's own site or the key's service gets a warning, or is refused under `enforce`. That host check runs only after MCP-use has allowed the tool.
+- **A result that starts with `STOP` is a refusal.** `mcp_use` is checked before decryption. With no mode set, only `use_credential`, `browser_login` and `verify_api_key` may use a secret without being listed. `audit` records and allows and does not ask. `enforce` refuses a tool that is not listed and asks only when `ask_each_time` is true. `off` records and does not consult the list. Relay the human command (`psamvault policy allow-tool <entry> <tool>` when the tool is not listed). Do not edit `policy.json`, do not run `psamvault`, and do not try another tool.
+- **The `use_credential` tool returns the HTTP response, after scrubbing the secret out of the body and headers.** A host that is not the entry's own site or the key's service is refused, or gets a warning when `mcp_use` is `audit`. That host check runs only after MCP-use has allowed the tool.
 - **The `browser_login` tool fills credentials directly in the browser.** The agent never sees them.
 - **The `run_with_credential` tool scrubs credential values from command output** (raw, reversed, and the common encodings). That scrub is defence in depth. `http(s)` URLs in the command are host-checked; a command with no URL is not. The child is started with `PSAMVAULT_AGENT=1` so the CLI reveal gate refuses a different vault secret. The early command list is a convenience, not that boundary.
 

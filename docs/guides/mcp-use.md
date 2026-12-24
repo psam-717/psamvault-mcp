@@ -22,15 +22,16 @@ before the password exists. The password is not on that row.
 
 | `mcp_use` | Unlisted tool | Listed tool | Ask |
 |---|---|---|---|
-| `audit` | Allowed, reason `not-listed` | Allowed, reason `listed` | Never, even if `ask_each_time` is true |
+| not set | `use_credential`, `browser_login` and `verify_api_key`: allowed, reason `starter`. The others: refused, reason `not-listed` | Allowed, reason `listed` | Only when `ask_each_time` is true |
 | `enforce` | Refused, reason `not-listed` | Allowed, reason `listed` | Only when `ask_each_time` is true |
+| `audit` | Allowed, reason `not-listed` | Allowed, reason `listed` | Never, even if `ask_each_time` is true |
 | `off` | Allowed, reason `mcp-use-off` | Allowed, same reason | Never |
 
-`audit` is the mode when the key is absent, when it is JSON `null`, when the value is not one of the
-three modes, and when the file is missing, unreadable, not UTF-8, or not a JSON object. A broken
-file is not treated as `enforce`. `get_version` and the audit row use that same `audit` mode, and
-the absent-key notice is shown from `get_version`. An explicit `"audit"` does not carry the notice.
-A missing key does, and `get_version` is where that sentence is shown.
+The first row is what a new install gets. Those three tools send a secret only to a host that is
+checked. The other three hand it to a program or a file, so a human lists them per entry. It also
+applies when the key is JSON `null` or not one of the three modes, and when the file is missing,
+unreadable, not UTF-8, or not a JSON object. Nothing in a broken file applies, so a refusal says that the
+file was not read. `get_version` shows which tools are allowed when the key is absent.
 
 After an allow, a locked or unreachable OS keyring returns the `✗` keyring message. Unlock it and
 retry. A `STOP` refusal is decided before that read, so unlocking the keyring does not allow the call.
@@ -40,27 +41,26 @@ retry. A `STOP` refusal is decided before that read, so unlocking the keyring do
 elicitation, or the prompt errors, times out, or is cancelled, the use is `ask-unanswered`. The
 server does not turn a denial into an allow by asking.
 
-## What 0.7.0 will refuse
+## What else is refused, and how to allow it
 
-This release refuses nothing new. It adds a `warning` to the result of a call that 0.7.0 will refuse, so
-you can allow what your agents use first. Tell the user what it says.
-
-| What the call does | Why it changes | What keeps it working |
+| The call | What a human runs to allow it | With `mcp_use` `audit` or `off` |
 |---|---|---|
-| Uses `run_with_credential`, `export_key_to_env_file` or `export_key_to_mcp_config` on an entry that does not list it, with `mcp_use` not set | 0.7.0 treats a missing `mcp_use` as `enforce`, and allows only `use_credential`, `browser_login` and `verify_api_key` without a list | `psamvault policy allow-tool <entry> <tool>` |
-| Sends a secret to a host it does not belong to, with `mcp_use` not set | `enforce` refuses unknown hosts | `psamvault policy allow-host <entry> <host>` |
-| Runs a command that needs a shell: a pipe, `&&`, `;`, a redirect, `$(...)`, `sh -c`, or a variable the call does not set | 0.7.0 starts the program directly | Write it without the shell, or `psamvault policy allow-shell on` |
-| Exports a key to a file the agent chose (`env_path`, `config_path`) | A key belongs in the agent host's own file, or in one a human listed | `psamvault policy allow-path <file>` |
+| Uses `run_with_credential`, `export_key_to_env_file` or `export_key_to_mcp_config` on an entry that does not list it | `psamvault policy allow-tool <entry> <tool>` | Allowed |
+| Sends a secret to a host it does not belong to | `psamvault policy allow-host <entry> <host>` | Allowed with a `warning` |
+| Exports a key to a file the agent chose (`env_path`, `config_path`) | `psamvault policy allow-path <file>` | Allowed with a `warning` |
+| Runs a command that needs a shell: a pipe, `&&`, `;`, a redirect, `$(...)`, `sh -c`, or a variable the call does not set | `psamvault policy allow-shell on`, for every entry | Still refused |
 
-`psamvault policy mcp-use audit` keeps today's behaviour for tools, hosts and files. It does not turn the
-shell back on; `allow-shell` does. `allow-path` and `allow-shell` need psamvault 0.8.2 or later.
+The host rule covers `use_credential`, URLs in a `run_with_credential` command, a host given to `curl`,
+`wget`, HTTPie or netcat without `http(s)://`, the `verify_url` of the verify and export tools, and the
+`url` of `export_key_to_mcp_config` unless it is on this machine. An internal address is refused in every
+mode.
 
-A glob (`dist/*`), a leading `~`, a `NAME=value` prefix and `$NAME` for a variable the call sets are not
-shell features here. They work the same in 0.7.0.
+### Upgrading from 0.5.x or 0.6.0
 
-Three more places are compared with the entry's hosts from this release on: a host given to `curl`, `wget`,
-HTTPie or netcat without `http(s)://`, the `verify_url` of the verify and export tools, and the `url` of
-`export_key_to_mcp_config` unless it is on this machine.
+Everything in the table used to be allowed. 0.6.0 adds a `warning` to each such call, so running it for a
+while shows what your agents need. To keep the old behaviour, run `psamvault policy mcp-use audit`, and
+`psamvault policy allow-shell on` if your agents chain commands. `allow-path` and `allow-shell` need
+psamvault 0.8.2 or later.
 
 ## What a refusal looks like
 
@@ -81,12 +81,10 @@ psamvault policy ask-each-time ledger-key on
 psamvault policy mcp-use enforce
 ```
 
-`psamvault policy mcp-use` with no mode prints the current mode, and the planned-flip sentence when
-the key is absent. Granting a tool does not change `mcp_use`. `allow_hosts` answers a
+`psamvault policy mcp-use` with no mode prints the current mode, or what an unset one means. Granting a tool does not change `mcp_use`. `allow_hosts` answers a
 different question: where a secret may be sent, after this check has allowed the tool to use it. The
-mode decides what a host outside that list does. `enforce` refuses it. `audit` and `off` let the call
-through and add a `warning` to the result with the `psamvault policy allow-host` command to run, so
-allow the hosts your agents use before you turn `enforce` on.
+mode decides what a host outside that list does. It is refused, unless the mode is `audit` or `off`: those let the call
+through and add a `warning` to the result with the `psamvault policy allow-host` command to run.
 
 Every gated call appends one row to `~/.psamvault/audit.jsonl` before decryption. The shape is in
 [Configuration](../reference/configuration.md#audit-trail). A failure to write the row does not fail
