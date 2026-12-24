@@ -305,8 +305,8 @@ def _warning(what: str, entry: str, host: str, anchors: list[str], policy: Loade
         note = " Policy file was not fully applied: " + "; ".join(policy.warnings) + "."
     return (
         f"Warning: {host!r} is not a known host for the {what} {entry!r} ({known}). "
-        "It was allowed this time. A later release will refuse it until a human runs "
-        f"`{_allow_command(entry, host)}` (psamvault 0.8.0 or later). "
+        "It was allowed this time. When mcp_use is not set, psamvault-mcp 0.7.0 will refuse it "
+        f"until a human runs `{_allow_command(entry, host)}` (psamvault 0.8.0 or later). "
         "Tell the user. There is no MCP tool that allows a host." + note
     )
 

@@ -394,7 +394,7 @@ or name matches a bundled verify recipe or already contains the hostname.
   an unlisted tool and asks only when `ask_each_time` is true. `off` does not
   consult the list. `get_version` reports the mode.
 - If the result has a `warning`, tell the user what it says. The call worked, and
-  a later release will refuse that host until a human allows it.
+  0.7.0 will refuse it until a human allows it. Do not run the command yourself.
 - If the error names `policy.json` or `allow_hosts`, stop. A human runs
   `psamvault policy allow-host <entry> <host>`. Do not run it, do not write
   `~/.psamvault/policy.json`, and do not point the secret at a different host.
