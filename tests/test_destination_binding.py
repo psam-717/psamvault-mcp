@@ -679,6 +679,13 @@ async def test_a_public_address_is_not_mistaken_for_an_internal_one(host):
     assert tools._url_blocked(f"https://{host}/v1") is None
 
 
+async def test_a_non_ascii_site_matches_itself():
+    for host in ("straße.de", "bücher.example"):
+        assert egress.host_covered_by(host, egress.destination(f"https://api.{host}/"))
+        assert egress.normalize_allow_spec(host) == egress.destination(f"https://{host}/")
+    assert not egress.host_covered_by("strasse.de", egress.destination("https://straße.de/"))
+
+
 async def test_the_checked_host_is_the_contacted_host():
     """An allowed ``strasse.de`` must not let a request go to ``straße.de``."""
     for url in ("https://straße.de/", "https://bücher.example/", "https://a。example/"):
