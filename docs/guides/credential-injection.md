@@ -175,7 +175,7 @@ The tool description, verbatim:
 > — including that host's registrable domain and subdomains, or on hosts a human has listed for the
 > entry. Do not send a secret anywhere else. For any other host, mcp_use enforce refuses the call;
 > every other mode, including the default, makes it and adds a warning to the result. Tell the user
-> what the warning says. A redirect to another site never carries the secret. Loopback and private
+> what the warning says. A redirect never carries the secret to another site that is not listed. Loopback and private
 > addresses stay blocked, and allow_hosts cannot override that block. target_url must be an absolute
 > http or https URL.
 >
