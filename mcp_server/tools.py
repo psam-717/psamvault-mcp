@@ -116,7 +116,8 @@ def _reject_internal_target(url: str) -> str | None:
     private address is not caught here.
     """
     parsed = urlparse(url)
-    hostname = (parsed.hostname or "").strip()
+    # The normalised host: ``127。0。0。1`` is an address once it is normalised.
+    hostname = egress.destination(url) or (parsed.hostname or "").strip()
 
     if not hostname:
         return "target_url has no hostname"

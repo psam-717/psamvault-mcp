@@ -22,12 +22,13 @@ import sys
 from pathlib import Path
 from urllib.parse import quote, quote_plus
 
+import httpx
 import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pytest_httpx import HTTPXMock
 
 from conftest import TEST_VEK
-from mcp_server import api_client, tools
+from mcp_server import api_client, egress, tools
 
 pytestmark = pytest.mark.asyncio
 
@@ -658,7 +659,7 @@ async def test_a_command_url_to_an_unlisted_host_runs_with_a_warning(
 @pytest.mark.parametrize(
     "host",
     [
-        "localhost.", "foo.localhost", "127.0.0.1.", "127.1", "2130706433", "0x7f.0.0.1", "0.0.0.0", "10.1",
+        "localhost.", "foo.localhost", "foo。localhost", "127。0。0。1", "printer。local", "127.0.0.1.", "127.1", "2130706433", "0x7f.0.0.1", "0.0.0.0", "10.1",
         "[::ffff:127.0.0.1]", "[::ffff:10.0.0.1]", "[::]", "[fe80::1]", "printer.local.",
     ],
 )
@@ -673,12 +674,18 @@ async def test_an_internal_address_is_refused_however_it_is_spelled(
     assert not [r for r in httpx_mock.get_requests() if "/latest" in str(r.url)]
 
 
-@pytest.mark.parametrize("host", ["8.8.8.8", "[2606:4700::1111]", "api.openai.com."])
+@pytest.mark.parametrize("host", ["8.8.8.8", "[2606:4700::1111]", "api.openai.com.", "bücher.example"])
 async def test_a_public_address_is_not_mistaken_for_an_internal_one(host):
     assert tools._url_blocked(f"https://{host}/v1") is None
 
 
-@pytest.mark.parametrize("url", ["https://a..example/v1", "https://" + "a" * 64 + ".example/v1"])
+async def test_the_checked_host_is_the_contacted_host():
+    """An allowed ``strasse.de`` must not let a request go to ``straße.de``."""
+    for url in ("https://straße.de/", "https://bücher.example/", "https://a。example/"):
+        assert egress.destination(url) == httpx.URL(url).raw_host.decode()
+
+
+@pytest.mark.parametrize("url", ["https://a..example/v1", "https://①27.0.0.1/v1", "https://" + "a" * 64 + ".example/v1"])
 async def test_a_url_with_no_valid_hostname_never_gets_the_secret(
     mock_tool_deps, httpx_mock: HTTPXMock, url
 ):
