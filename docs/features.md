@@ -77,7 +77,7 @@ that site's registrable domain and its subdomains. An API key belongs on its ser
 bundled verify recipe, or a hostname in the service, the service hint, or the key name) or on a host
 a human listed for that entry in `~/.psamvault/policy.json`. For any other host, `enforce` refuses
 the call. Every other `mcp_use` mode, including the default, makes the request and adds a `warning`
-that names the command to allow the host. A redirect to another site never carries the secret.
+that names the command to allow the host. A redirect never carries the secret to another site that is not listed.
 Loopback and private addresses stay blocked. The response is what comes back, with the secret
 scrubbed out of the body and headers. That scrub is defence in depth; the host check is the boundary
 under `enforce`. Supported injection modes: `bearer_token`, `api_key_header`, and `basic_auth`. The
