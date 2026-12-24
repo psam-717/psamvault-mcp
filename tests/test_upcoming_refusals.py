@@ -187,6 +187,12 @@ async def test_a_url_scheme_in_capitals_is_checked_too(key, fake_curl):
     assert "'evil.example' is not a known host" in result["warning"]
 
 
+async def test_a_known_url_with_the_secret_in_it_gets_no_warning(key, fake_curl):
+    _policy({"mcp_use": "audit"})
+    result = await _run("curl https://api.github.com/user?access_token=$TOKEN", extra_env=fake_curl)
+    assert "warning" not in result
+
+
 async def test_a_program_named_by_a_variable_is_followed(key, fake_curl):
     _policy({"mcp_use": "audit"})
     result = await _run("$CMD -s evil.example", extra_env={**fake_curl, "CMD": "curl"})

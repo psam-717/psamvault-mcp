@@ -1188,9 +1188,10 @@ async def run_with_credential(
                     ),
                 }
 
-        for _found in destinations.bare_destinations(
-            parsed, {str(k): str(v) for k, v in (extra_env or {}).items()}, through_shell=True
-        ):
+        _known = {str(k): str(v) for k, v in (extra_env or {}).items()}
+        if inject_as == "env" and env_var_name:
+            _known[env_var_name] = destinations.SECRET
+        for _found in destinations.bare_destinations(parsed, _known, through_shell=True):
             if _found.url is None or egress.destination(_found.url) is None:
                 warnings.append(upcoming.unknown_host(_found.program, _found.shown))
                 continue
