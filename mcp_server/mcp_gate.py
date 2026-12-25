@@ -44,6 +44,22 @@ _ASK_SCHEMA = {
 }
 
 
+class AskRequired(Exception):
+    """Modern-era ask: the handler must return InputRequiredResult instead of calling back.
+
+    Raised by ``elicit`` on a 2026-07-28 connection before anything is decrypted or audited.
+    ``main._sdk_call_tool`` catches it, stores the pending question and returns it to the client;
+    the client retries the same tool call with the answer in ``input_responses``.
+    """
+
+    def __init__(self, tool: str, entry: str) -> None:
+        self.tool = tool
+        self.entry = entry or ""
+        self.message = f"Allow {tool} to use {self.entry}?"
+        self.schema = _ASK_SCHEMA
+        super().__init__(self.message)
+
+
 def form_supported(session: Any) -> bool:
     """True when this client can answer a yes/no form.
 
@@ -133,18 +149,41 @@ class ElicitOutcome:
 async def elicit(tool: str, entry: str) -> ElicitOutcome:
     """Ask the human.
 
-    Uses ``session.elicit_form`` from the v2 MCP SDK (``requested_schema``).
-    This is a server-initiated request, so it only works on a connection that
-    still has the back-channel (2025-11-25 and earlier). On a 2026-07-28
-    connection nothing is sent and ``sent=False``: the call fails closed as
-    ``ask-unanswered``. A missing session or a client without form elicitation
-    returns ``sent=False`` and does not call the SDK.
+    Two eras, one rule (nothing is decrypted before a yes):
+
+    * Legacy (2025-11-25 and earlier): ``session.elicit_form`` with
+      ``requested_schema`` sends a server-initiated form request and waits.
+    * Modern (2026-07-28+): there is no back-channel. The first call raises
+      :class:`AskRequired`; the SDK adapter returns ``InputRequiredResult`` and
+      the client retries with the answer. On the retry the adapter exposes the
+      answer through ``current_modern_ask_reply()`` and this function maps it
+      exactly like the legacy result (yes keeps the allow; everything else is
+      a refusal, with ``sent=True`` because a prompt was requested).
+    * A missing session or a client without form elicitation returns
+      ``sent=False`` and sends nothing.
     """
     session = _current_session()
     if not form_supported(session):
         return ElicitOutcome(False, None)
     if not _back_channel_supported():
-        return ElicitOutcome(False, None)
+        try:
+            from mcp_server.main import current_modern_ask_reply
+            reply = current_modern_ask_reply()
+        except Exception:
+            reply = None
+        if reply is None:
+            raise AskRequired(tool, entry or "")
+        if not reply.get("valid"):
+            return ElicitOutcome(False, None)
+        if reply.get("tool") != tool or reply.get("entry") != (entry or ""):
+            return ElicitOutcome(True, None)
+        answer = reply.get("answer")
+        action = getattr(answer, "action", None)
+        content = getattr(answer, "content", None)
+        if action is None and isinstance(answer, dict):
+            action = answer.get("action")
+            content = answer.get("content")
+        return ElicitOutcome(True, accepted_from_action(action, content))
     method = getattr(session, "elicit_form", None) or getattr(session, "elicit", None)
     if method is None:
         return ElicitOutcome(False, None)
@@ -218,6 +257,8 @@ async def before_use(tool: str, entry: str | None) -> dict | None:
         if plan.ask:
             try:
                 outcome = _coerce_outcome(await elicit(tool, entry or ""))
+            except AskRequired:
+                raise
             except Exception:
                 # The ask was entered and then failed. Count it as sent so a
                 # timeout or client error is not recorded like "never asked".
@@ -232,6 +273,8 @@ async def before_use(tool: str, entry: str | None) -> dict | None:
         )
         mode = plan.mcp_use
         asked = sent
+    except AskRequired:
+        raise
     except Exception as exc:
         # A bug in the checker must not decrypt. not-listed is the closed reason
         # a human can answer with allow-tool; the real mode could not be read.
