@@ -2,6 +2,9 @@
 
 Thank you for your interest in contributing! This guide covers everything you need to get set up and submit high-quality changes.
 
+AI agents working on this repository (releases, issues, pull requests) follow
+[AGENT_WORKFLOW.md](AGENT_WORKFLOW.md).
+
 ---
 
 ## Table of Contents
