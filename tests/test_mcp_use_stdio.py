@@ -149,3 +149,78 @@ async def test_modern_v2_client_connects_and_calls_tools(tmp_path):
         result = await client.call_tool("get_version", {})
     payload = json.loads(result.content[0].text)
     assert payload["version"]
+
+
+async def _call_modern(tmp_path: Path, callback):
+    """Same ask policy as _call, but through the v2 Client's 2026-07-28 input-required flow."""
+    from mcp import Client
+
+    home = tmp_path / "home"
+    vault = home / ".psamvault"
+    vault.mkdir(parents=True)
+    (home / "xdg").mkdir()
+    (vault / "policy.json").write_text(json.dumps(_POLICY), encoding="utf-8")
+    sent = {"n": 0}
+
+    async def counting(ctx, params):
+        sent["n"] += 1
+        assert callback is not None
+        return await callback(ctx, params)
+
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-c", "from mcp_server.main import main; main()"],
+        env=_server_env(home),
+    )
+    kwargs = {"elicitation_callback": counting} if callback is not None else {}
+    async with Client(params, **kwargs) as client:
+        assert client.protocol_version == "2026-07-28"
+        result = await client.call_tool(
+            "use_credential",
+            {"site_name": "ledger-key", "target_url": "https://api.ledger.example/v1"},
+        )
+    lines = (vault / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    return json.loads(lines[0]), result.content[0].text, sent["n"]
+
+
+@pytest.mark.asyncio
+async def test_modern_unsupported_client_records_ask_false(tmp_path):
+    row, text, sent = await _call_modern(tmp_path, None)
+    assert sent == 0
+    assert '"error": "STOP.' in text
+    assert (row["decision"], row["reason"], row["ask"]) == ("deny", "ask-unanswered", False)
+
+
+@pytest.mark.asyncio
+async def test_modern_cancel_records_ask_true(tmp_path):
+    async def cancel(ctx, params):
+        return types.ElicitResult(action="cancel")
+
+    row, text, sent = await _call_modern(tmp_path, cancel)
+    assert sent == 1
+    assert '"error": "STOP.' in text
+    assert (row["decision"], row["reason"], row["ask"]) == ("deny", "ask-unanswered", True)
+
+
+@pytest.mark.asyncio
+async def test_modern_decline_records_ask_true(tmp_path):
+    async def decline(ctx, params):
+        return types.ElicitResult(action="decline")
+
+    row, text, sent = await _call_modern(tmp_path, decline)
+    assert sent == 1
+    assert "said no" in text
+    assert (row["decision"], row["reason"], row["ask"]) == ("deny", "ask-declined", True)
+
+
+@pytest.mark.asyncio
+async def test_modern_yes_stops_at_no_session(tmp_path):
+    async def allow(ctx, params):
+        return types.ElicitResult(action="accept", content={"allow": True})
+
+    row, text, sent = await _call_modern(tmp_path, allow)
+    assert sent == 1
+    assert "Not logged in" in text
+    assert "STOP." not in text
+    assert (row["decision"], row["reason"], row["ask"]) == ("allow", "listed", True)
