@@ -110,7 +110,7 @@ Nothing new is refused. This release tells you what 0.7.0 will refuse, so you ca
 
 - test(cmd): the documented commands, and a set of quoting, glob and `~` cases, must give a program the same arguments and environment as `/bin/sh` does.
 
-## 0.5.6 — 2026-12-24
+## 0.5.6 — 2026-12-25
 
 ### Upgrade notes
 
