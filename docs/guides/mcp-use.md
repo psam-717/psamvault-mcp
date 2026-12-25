@@ -40,10 +40,12 @@ retry. A `STOP` refusal is decided before that read, so unlocking the keyring do
 elicitation, or the prompt errors, times out, or is cancelled, the use is `ask-unanswered`. The
 server does not turn a denial into an allow by asking.
 
-Form elicitation is a server-initiated request, so it is sent only on protocol versions up to
-`2025-11-25`. On a `2026-07-28` connection there is no back-channel: the server sends no form and the
-use is refused as `ask-unanswered` (the audit row records `ask: false`). Use a legacy-mode client for
-that connection if `ask_each_time` is required.
+On protocol versions up to `2025-11-25` the server asks with a server-initiated MCP form request
+(`elicitation/create`). On `2026-07-28` connections, where that back-channel does not exist, it returns
+the same question as an MCP `input_required` result and the client retries the tool call with the
+answer; no answer, cancel, decline, or anything other than yes is a refusal (`ask-unanswered` or
+`ask-declined`) and the audit row records `ask: true`. A client that cannot show a form gets
+`ask-unanswered` with `ask: false`.
 
 ## What a refusal looks like
 
