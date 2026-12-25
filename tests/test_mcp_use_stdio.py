@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 from mcp import ClientSession, StdioServerParameters, types
+from mcp.client.session import ClientRequestContext
 from mcp.client.stdio import stdio_client
-from mcp.shared.context import RequestContext
 
 _POLICY = {
     "mcp_use": "enforce",
@@ -31,7 +31,7 @@ _POLICY = {
 }
 
 ElicitCallback = Callable[
-    [RequestContext[ClientSession, object], types.ElicitRequestParams],
+    [ClientRequestContext, types.ElicitRequestParams],
     Awaitable[types.ElicitResult | types.ErrorData],
 ]
 
@@ -127,3 +127,25 @@ async def test_stdio_yes_stops_at_no_session(tmp_path):
     assert "Not logged in" in text
     assert "STOP." not in text
     assert (row["decision"], row["reason"], row["ask"]) == ("allow", "listed", True)
+
+
+@pytest.mark.asyncio
+async def test_modern_v2_client_connects_and_calls_tools(tmp_path):
+    """The v2 SDK's auto client negotiates 2026-07-28 (no initialize handshake) and works."""
+    from mcp import Client
+
+    home = tmp_path / "home"
+    (home / ".psamvault").mkdir(parents=True)
+    (home / "xdg").mkdir()
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-c", "from mcp_server.main import main; main()"],
+        env=_server_env(home),
+    )
+    async with Client(params) as client:
+        assert client.protocol_version == "2026-07-28"
+        listed = await client.list_tools()
+        assert "get_version" in {t.name for t in listed.tools}
+        result = await client.call_tool("get_version", {})
+    payload = json.loads(result.content[0].text)
+    assert payload["version"]
