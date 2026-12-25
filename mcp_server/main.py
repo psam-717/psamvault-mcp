@@ -24,13 +24,19 @@ import contextvars
 import importlib.metadata
 import json
 import os
+import secrets
+import time
 from typing import Any
 
+import jsonschema
 from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
 from mcp.types import (
     CallToolRequestParams,
     CallToolResult,
+    ElicitRequest,
+    ElicitRequestFormParams,
+    InputRequiredResult,
     ListToolsResult,
     PaginatedRequestParams,
     TextContent,
@@ -47,6 +53,7 @@ from mcp_server.session import (
 )
 
 from mcp_server import tools
+from mcp_server.mcp_gate import AskRequired
 from mcp_server.mcp_use import TOOLS as _GATED_TOOLS
 
 from mcp_server.version_check import SKIP_UPDATE_CHECK_ENV, check_for_update
@@ -1136,6 +1143,8 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
         else:
             result = {"error": f"Unknown tool: {name}"}
     
+    except AskRequired:
+        raise
     except Exception as e:
         logger.error("tool '%s' raised an unexpected error: %s", name, e)
         keyring_message = user_facing_keyring_error(e)
@@ -1154,6 +1163,15 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
 _CURRENT_REQUEST_CONTEXT: contextvars.ContextVar[ServerRequestContext[Any] | None] = (
     contextvars.ContextVar("psamvault_request_context", default=None)
 )
+# On a 2026-07-28 connection an ask is returned as InputRequiredResult and the
+# client retries with input_responses + request_state. This carries the validated
+# answer to mcp_gate.elicit for the duration of that retry call.
+_MODERN_ASK_REPLY: contextvars.ContextVar[dict[str, Any] | None] = (
+    contextvars.ContextVar("psamvault_modern_ask_reply", default=None)
+)
+_PENDING_ASKS: dict[str, dict[str, Any]] = {}
+_PENDING_ASK_TTL_SECONDS = 3600.0
+_PENDING_ASK_LIMIT = 256
 
 
 def current_session() -> Any:
@@ -1166,6 +1184,37 @@ def current_protocol_version() -> str | None:
     return getattr(ctx, "protocol_version", None)
 
 
+def current_modern_ask_reply() -> dict[str, Any] | None:
+    return _MODERN_ASK_REPLY.get()
+
+
+def _arguments_key(arguments: dict[str, Any]) -> str:
+    return json.dumps(arguments or {}, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _prune_pending_asks(now: float) -> None:
+    stale = [
+        token for token, pending in _PENDING_ASKS.items()
+        if now - pending["created"] > _PENDING_ASK_TTL_SECONDS
+    ]
+    for token in stale:
+        _PENDING_ASKS.pop(token, None)
+    while len(_PENDING_ASKS) >= _PENDING_ASK_LIMIT:
+        _PENDING_ASKS.pop(next(iter(_PENDING_ASKS)))
+
+
+def _validate_tool_arguments(name: str, arguments: dict[str, Any]) -> str | None:
+    """v1's @server.call_tool() validated inputSchema; v2's lowlevel Server does not."""
+    tool = next((item for item in TOOL_DEFINITIONS if item.name == name), None)
+    if tool is None:
+        return None
+    try:
+        jsonschema.validate(instance=arguments or {}, schema=tool.input_schema)
+    except jsonschema.ValidationError as exc:
+        return f"Input validation error: {exc.message}"
+    return None
+
+
 async def _sdk_list_tools(
     ctx: ServerRequestContext[Any],
     params: PaginatedRequestParams | None,
@@ -1176,12 +1225,65 @@ async def _sdk_list_tools(
 async def _sdk_call_tool(
     ctx: ServerRequestContext[Any],
     params: CallToolRequestParams,
-) -> CallToolResult:
+) -> CallToolResult | InputRequiredResult:
+    arguments = params.arguments or {}
+    validation_error = _validate_tool_arguments(params.name, arguments)
+    if validation_error is not None:
+        return CallToolResult(
+            content=[TextContent(type="text", text=validation_error)],
+            is_error=True,
+        )
+
+    reply: dict[str, Any] | None = None
+    if params.request_state is not None or params.input_responses is not None:
+        pending = _PENDING_ASKS.pop(params.request_state, None) if params.request_state else None
+        if (
+            pending is not None
+            and pending["name"] == params.name
+            and pending["arguments_key"] == _arguments_key(arguments)
+        ):
+            answer = None
+            if isinstance(params.input_responses, dict):
+                answer = params.input_responses.get("allow")
+            reply = {
+                "valid": True,
+                "tool": pending["tool"],
+                "entry": pending["entry"],
+                "answer": answer,
+            }
+        else:
+            reply = {"valid": False}
+
     token = _CURRENT_REQUEST_CONTEXT.set(ctx)
+    reply_token = _MODERN_ASK_REPLY.set(reply)
     try:
-        blocks = await handle_call_tool(params.name, params.arguments or {})
+        try:
+            blocks = await handle_call_tool(params.name, arguments)
+        except AskRequired as ask:
+            now = time.monotonic()
+            _prune_pending_asks(now)
+            request_token = secrets.token_urlsafe(24)
+            _PENDING_ASKS[request_token] = {
+                "name": params.name,
+                "arguments_key": _arguments_key(arguments),
+                "tool": ask.tool,
+                "entry": ask.entry,
+                "created": now,
+            }
+            return InputRequiredResult(
+                input_requests={
+                    "allow": ElicitRequest(
+                        params=ElicitRequestFormParams(
+                            message=ask.message,
+                            requested_schema=ask.schema,
+                        )
+                    )
+                },
+                request_state=request_token,
+            )
         return CallToolResult(content=blocks)
     finally:
+        _MODERN_ASK_REPLY.reset(reply_token)
         _CURRENT_REQUEST_CONTEXT.reset(token)
 
 
