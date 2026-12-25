@@ -486,7 +486,7 @@ class TestUtf8OnWindows:
         code = (
             "import json;"
             "print(json.dumps({'jsonrpc':'2.0','id':1,'result':"
-            "{'instructions':'\\U0001f6e0 \\u2014'}}))"
+            "{'instructions':'\\U0001f6e0 \\u2014'}}, ensure_ascii=False))"
         )
         proc = selfcheck._spawn_child([sys.executable, "-c", code], selfcheck.neutral_cwd())
         frames: queue_mod.Queue = queue_mod.Queue()
