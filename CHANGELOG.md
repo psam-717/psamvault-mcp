@@ -9,7 +9,7 @@ contract calls newest, so the two cannot silently drift apart.
 
 Releases up to and including 0.4.6 predate this file — see the [GitHub releases](https://github.com/psam-717/psamvault-mcp/releases).
 
-## 0.5.6 — 2026-12-24
+## 0.5.6 — 2026-12-25
 
 ### Upgrade notes
 
