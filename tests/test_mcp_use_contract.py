@@ -390,3 +390,38 @@ def test_form_support_fails_closed_without_the_capability():
         )
     )
     assert mcp_gate.form_supported(form) is True
+
+
+def test_back_channel_is_off_on_modern_protocol(monkeypatch):
+    from mcp_server import main, mcp_gate
+
+    monkeypatch.setattr(main, "current_protocol_version", lambda: "2025-11-25")
+    assert mcp_gate._back_channel_supported() is True
+    monkeypatch.setattr(main, "current_protocol_version", lambda: "2026-07-28")
+    assert mcp_gate._back_channel_supported() is False
+
+
+def test_elicitation_is_not_sent_on_a_modern_connection(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from mcp_server import mcp_gate
+
+    called: list[dict] = []
+
+    class Session:
+        client_params = SimpleNamespace(
+            capabilities=SimpleNamespace(
+                elicitation=SimpleNamespace(form=object(), url=None)
+            )
+        )
+
+        async def elicit_form(self, **kwargs):
+            called.append(kwargs)
+            raise AssertionError("elicit_form must not be called on 2026-07-28")
+
+    monkeypatch.setattr(mcp_gate, "_current_session", lambda: Session())
+    monkeypatch.setattr(mcp_gate, "_back_channel_supported", lambda: False)
+    outcome = asyncio.run(mcp_gate.elicit("use_credential", "ledger-key"))
+    assert outcome == mcp_gate.ElicitOutcome(False, None)
+    assert called == []
