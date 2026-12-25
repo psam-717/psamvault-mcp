@@ -401,7 +401,7 @@ def test_back_channel_is_off_on_modern_protocol(monkeypatch):
     assert mcp_gate._back_channel_supported() is False
 
 
-def test_elicitation_is_not_sent_on_a_modern_connection(monkeypatch):
+def test_modern_connection_asks_via_ask_required_without_sending(monkeypatch):
     import asyncio
     from types import SimpleNamespace
 
@@ -422,6 +422,9 @@ def test_elicitation_is_not_sent_on_a_modern_connection(monkeypatch):
 
     monkeypatch.setattr(mcp_gate, "_current_session", lambda: Session())
     monkeypatch.setattr(mcp_gate, "_back_channel_supported", lambda: False)
-    outcome = asyncio.run(mcp_gate.elicit("use_credential", "ledger-key"))
-    assert outcome == mcp_gate.ElicitOutcome(False, None)
+    with pytest.raises(mcp_gate.AskRequired) as raised:
+        asyncio.run(mcp_gate.elicit("use_credential", "ledger-key"))
+    assert raised.value.tool == "use_credential"
+    assert raised.value.entry == "ledger-key"
+    assert raised.value.message == "Allow use_credential to use ledger-key?"
     assert called == []
