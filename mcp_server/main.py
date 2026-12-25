@@ -20,13 +20,22 @@ Token-efficiency changes (Anthropic Code Execution with MCP pattern):
 """
 
 import asyncio
+import contextvars
 import importlib.metadata
 import json
 import os
+from typing import Any
 
-from mcp.server import Server
+from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
-from mcp.types import Tool, TextContent
+from mcp.types import (
+    CallToolRequestParams,
+    CallToolResult,
+    ListToolsResult,
+    PaginatedRequestParams,
+    TextContent,
+    Tool,
+)
 
 from mcp_server.log import get_logger
 from mcp_server import session as vault_session
@@ -44,10 +53,8 @@ from mcp_server.version_check import SKIP_UPDATE_CHECK_ENV, check_for_update
 
 logger = get_logger()
 
-# Initialize MCP server
-server = Server(
-    "psamvault",
-    instructions=(
+# Server instructions. Passed to Server (with the handlers) after they are defined below.
+_SERVER_INSTRUCTIONS = (
         "You are connected to psamvault, a credential vault. "
         "These are the strict rules you MUST follow — they are security requirements, not suggestions:\n\n"
 
@@ -106,7 +113,6 @@ server = Server(
         "- export_key_to_mcp_config → export a vault key into an agent MCP config (never returns the key)\n"
         "- export_key_to_env_file    → export a vault key into an agent .env as an env var (never returns the key)\n"
         "- verify_api_key           → prove a stored vault key is valid (pass/fail + status)\n"
-    ),
 )
 
 # ── Version ────────────────────────────────────────────────────────────────────
@@ -244,7 +250,7 @@ TOOL_DEFINITIONS = [
             "mcp_use is audit, enforce, or off. When the key is absent, notice says a future release will default to enforce. "
             "Show that notice from this result. It is not repeated on other tool results."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {},
             "required": []
@@ -265,7 +271,7 @@ TOOL_DEFINITIONS = [
             "  search_vault_tools('api')       → use_credential\n"
             "  search_vault_tools('check')     → check_credential_exists"
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "query": {
@@ -293,7 +299,7 @@ TOOL_DEFINITIONS = [
             "Returns site names and username hints only — never passwords. "
             "Call this before browser_login to discover what sites are available."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {},
             "required": []
@@ -306,7 +312,7 @@ TOOL_DEFINITIONS = [
             "Returns the username hint if available. Never returns the password. "
             "Use this before browser_login to avoid errors."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "site_name": {
@@ -324,7 +330,7 @@ TOOL_DEFINITIONS = [
             "Use this when you need the username "
             "for a form or request body but not the password."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "site_name": {
@@ -352,7 +358,7 @@ TOOL_DEFINITIONS = [
             "Only site_name is required. All other parameters are optional."
             + _GATED_POLICY
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "site_name": {
@@ -398,7 +404,7 @@ TOOL_DEFINITIONS = [
             "run `psamvault update` yourself to change an existing entry. "
             "Not gated by mcp_use (no stored secret is revealed). An audit row is still written."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "site_name": {
@@ -469,7 +475,7 @@ TOOL_DEFINITIONS = [
             "Optionally pass project_name to filter keys for a specific project "
             "(stored via scan_and_protect as 'project/.env/KEY')."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "project_name": {
@@ -512,7 +518,7 @@ TOOL_DEFINITIONS = [
             "Works on both dict responses and lists-of-dicts."
             + _GATED_POLICY
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "site_name": {
@@ -614,7 +620,7 @@ TOOL_DEFINITIONS = [
             "When inject_as='env', env_var_name is required."
             + _GATED_POLICY
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "site_name": {
@@ -691,7 +697,7 @@ TOOL_DEFINITIONS = [
             "with 'psamvault:<KEY_NAME>' placeholders. "
             "The captured secrets can then be used with use_credential."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "project_dir": {
@@ -725,7 +731,7 @@ TOOL_DEFINITIONS = [
             "ever entering chat."
             + _GATED_POLICY
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "key_name": {
@@ -836,7 +842,7 @@ TOOL_DEFINITIONS = [
             "skip_verify=true. Pass env_path to target a host without a verified default location."
             + _GATED_POLICY
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "key_name": {
@@ -902,7 +908,7 @@ TOOL_DEFINITIONS = [
             "need to prove a stored key still works."
             + _GATED_POLICY
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "key_name": {
@@ -924,8 +930,7 @@ TOOL_DEFINITIONS = [
 ]
 
 
-# Tool list handler
-@server.list_tools()
+# Tool list handler (kept as a plain function so tests and the SDK adapter can call it)
 async def handle_list_tools() -> list[Tool]:
     """Return all available psamvault tools to the MCP client"""
     return TOOL_DEFINITIONS
@@ -973,8 +978,7 @@ def _version_payload() -> dict:
     return payload
 
 
-# Tool call handler
-@server.call_tool()
+# Tool call handler (kept as a plain function so tests and the SDK adapter can call it)
 async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
     """
     Route tool calls to the appropriate handler function and return results.
@@ -1140,6 +1144,55 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
         }
         
     return [TextContent(type="text", text=json.dumps(result, indent=2))]
+
+
+# ── MCP SDK v2 wiring ─────────────────────────────────────────────────────────
+# v2's lowlevel Server takes on_* handlers at construction and passes a
+# ServerRequestContext to each (there is no Server.request_context). Keep the
+# context in a ContextVar while a tool call runs so mcp_gate can reach the
+# per-request session for legacy elicitation.
+_CURRENT_REQUEST_CONTEXT: contextvars.ContextVar[ServerRequestContext[Any] | None] = (
+    contextvars.ContextVar("psamvault_request_context", default=None)
+)
+
+
+def current_session() -> Any:
+    ctx = _CURRENT_REQUEST_CONTEXT.get()
+    return getattr(ctx, "session", None)
+
+
+def current_protocol_version() -> str | None:
+    ctx = _CURRENT_REQUEST_CONTEXT.get()
+    return getattr(ctx, "protocol_version", None)
+
+
+async def _sdk_list_tools(
+    ctx: ServerRequestContext[Any],
+    params: PaginatedRequestParams | None,
+) -> ListToolsResult:
+    return ListToolsResult(tools=await handle_list_tools())
+
+
+async def _sdk_call_tool(
+    ctx: ServerRequestContext[Any],
+    params: CallToolRequestParams,
+) -> CallToolResult:
+    token = _CURRENT_REQUEST_CONTEXT.set(ctx)
+    try:
+        blocks = await handle_call_tool(params.name, params.arguments or {})
+        return CallToolResult(content=blocks)
+    finally:
+        _CURRENT_REQUEST_CONTEXT.reset(token)
+
+
+server = Server(
+    "psamvault",
+    version=_VERSION,
+    instructions=_SERVER_INSTRUCTIONS,
+    on_list_tools=_sdk_list_tools,
+    on_call_tool=_sdk_call_tool,
+)
+
 
 async def _run_server() -> None:
     async with stdio_server() as (read_stream, write_stream):
