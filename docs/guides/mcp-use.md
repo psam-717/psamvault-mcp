@@ -40,6 +40,11 @@ retry. A `STOP` refusal is decided before that read, so unlocking the keyring do
 elicitation, or the prompt errors, times out, or is cancelled, the use is `ask-unanswered`. The
 server does not turn a denial into an allow by asking.
 
+Form elicitation is a server-initiated request, so it is sent only on protocol versions up to
+`2025-11-25`. On a `2026-07-28` connection there is no back-channel: the server sends no form and the
+use is refused as `ask-unanswered` (the audit row records `ask: false`). Use a legacy-mode client for
+that connection if `ask_each_time` is required.
+
 ## What a refusal looks like
 
 The result starts with `STOP`. For a tool that is not listed, it names
