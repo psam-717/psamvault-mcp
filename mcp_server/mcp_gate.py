@@ -44,6 +44,22 @@ _ASK_SCHEMA = {
 }
 
 
+class AskRequired(Exception):
+    """Modern-era ask: the handler must return InputRequiredResult instead of calling back.
+
+    Raised by ``elicit`` on a 2026-07-28 connection before anything is decrypted or audited.
+    ``main._sdk_call_tool`` catches it, stores the pending question and returns it to the client;
+    the client retries the same tool call with the answer in ``input_responses``.
+    """
+
+    def __init__(self, tool: str, entry: str) -> None:
+        self.tool = tool
+        self.entry = entry or ""
+        self.message = f"Allow {tool} to use {self.entry}?"
+        self.schema = _ASK_SCHEMA
+        super().__init__(self.message)
+
+
 def form_supported(session: Any) -> bool:
     """True when this client can answer a yes/no form.
 
@@ -89,13 +105,30 @@ def accepted_from_action(action: str | None, content: Any) -> bool | None:
 
 def _current_session() -> Any:
     try:
-        from mcp_server.main import server
+        from mcp_server.main import current_session
     except Exception:
         return None
     try:
-        return server.request_context.session
+        return current_session()
     except Exception:
         return None
+
+
+# Protocol 2026-07-28 retires server-initiated requests (the back-channel), so
+# ServerSession.elicit_form cannot ask a human on such a connection.
+_FIRST_NO_BACKCHANNEL_PROTOCOL = "2026-07-28"
+
+
+def _back_channel_supported() -> bool:
+    """False on a 2026-07-28-or-newer session, where elicitation must be returned as input_required."""
+    try:
+        from mcp_server.main import current_protocol_version
+        version = current_protocol_version()
+    except Exception:
+        return True
+    if not version:
+        return True
+    return str(version) < _FIRST_NO_BACKCHANNEL_PROTOCOL
 
 
 @dataclass(frozen=True)
@@ -116,14 +149,41 @@ class ElicitOutcome:
 async def elicit(tool: str, entry: str) -> ElicitOutcome:
     """Ask the human.
 
-    Uses ``session.elicit_form`` (mcp 1.30). ``session.elicit`` is the same
-    call on a build that has not renamed it. The dependency floor is
-    ``mcp>=1.30.0,<2``. A missing session or a client without form elicitation
-    returns ``sent=False`` and does not call the SDK.
+    Two eras, one rule (nothing is decrypted before a yes):
+
+    * Legacy (2025-11-25 and earlier): ``session.elicit_form`` with
+      ``requested_schema`` sends a server-initiated form request and waits.
+    * Modern (2026-07-28+): there is no back-channel. The first call raises
+      :class:`AskRequired`; the SDK adapter returns ``InputRequiredResult`` and
+      the client retries with the answer. On the retry the adapter exposes the
+      answer through ``current_modern_ask_reply()`` and this function maps it
+      exactly like the legacy result (yes keeps the allow; everything else is
+      a refusal, with ``sent=True`` because a prompt was requested).
+    * A missing session or a client without form elicitation returns
+      ``sent=False`` and sends nothing.
     """
     session = _current_session()
     if not form_supported(session):
         return ElicitOutcome(False, None)
+    if not _back_channel_supported():
+        try:
+            from mcp_server.main import current_modern_ask_reply
+            reply = current_modern_ask_reply()
+        except Exception:
+            reply = None
+        if reply is None:
+            raise AskRequired(tool, entry or "")
+        if not reply.get("valid"):
+            return ElicitOutcome(False, None)
+        if reply.get("tool") != tool or reply.get("entry") != (entry or ""):
+            return ElicitOutcome(True, None)
+        answer = reply.get("answer")
+        action = getattr(answer, "action", None)
+        content = getattr(answer, "content", None)
+        if action is None and isinstance(answer, dict):
+            action = answer.get("action")
+            content = answer.get("content")
+        return ElicitOutcome(True, accepted_from_action(action, content))
     method = getattr(session, "elicit_form", None) or getattr(session, "elicit", None)
     if method is None:
         return ElicitOutcome(False, None)
@@ -131,7 +191,7 @@ async def elicit(tool: str, entry: str) -> ElicitOutcome:
         result = await asyncio.wait_for(
             method(
                 message=f"Allow {tool} to use {entry}?",
-                requestedSchema=_ASK_SCHEMA,
+                requested_schema=_ASK_SCHEMA,
             ),
             timeout=ELICIT_TIMEOUT_SECONDS,
         )
@@ -197,6 +257,8 @@ async def before_use(tool: str, entry: str | None) -> dict | None:
         if plan.ask:
             try:
                 outcome = _coerce_outcome(await elicit(tool, entry or ""))
+            except AskRequired:
+                raise
             except Exception:
                 # The ask was entered and then failed. Count it as sent so a
                 # timeout or client error is not recorded like "never asked".
@@ -211,6 +273,8 @@ async def before_use(tool: str, entry: str | None) -> dict | None:
         )
         mode = plan.mcp_use
         asked = sent
+    except AskRequired:
+        raise
     except Exception as exc:
         # A bug in the checker must not decrypt. not-listed is the closed reason
         # a human can answer with allow-tool; the real mode could not be read.
