@@ -89,13 +89,30 @@ def accepted_from_action(action: str | None, content: Any) -> bool | None:
 
 def _current_session() -> Any:
     try:
-        from mcp_server.main import server
+        from mcp_server.main import current_session
     except Exception:
         return None
     try:
-        return server.request_context.session
+        return current_session()
     except Exception:
         return None
+
+
+# Protocol 2026-07-28 retires server-initiated requests (the back-channel), so
+# ServerSession.elicit_form cannot ask a human on such a connection.
+_FIRST_NO_BACKCHANNEL_PROTOCOL = "2026-07-28"
+
+
+def _back_channel_supported() -> bool:
+    """False on a 2026-07-28-or-newer session, where elicitation must be returned as input_required."""
+    try:
+        from mcp_server.main import current_protocol_version
+        version = current_protocol_version()
+    except Exception:
+        return True
+    if not version:
+        return True
+    return str(version) < _FIRST_NO_BACKCHANNEL_PROTOCOL
 
 
 @dataclass(frozen=True)
@@ -116,13 +133,17 @@ class ElicitOutcome:
 async def elicit(tool: str, entry: str) -> ElicitOutcome:
     """Ask the human.
 
-    Uses ``session.elicit_form`` (mcp 1.30). ``session.elicit`` is the same
-    call on a build that has not renamed it. The dependency floor is
-    ``mcp>=1.30.0,<2``. A missing session or a client without form elicitation
+    Uses ``session.elicit_form`` from the v2 MCP SDK (``requested_schema``).
+    This is a server-initiated request, so it only works on a connection that
+    still has the back-channel (2025-11-25 and earlier). On a 2026-07-28
+    connection nothing is sent and ``sent=False``: the call fails closed as
+    ``ask-unanswered``. A missing session or a client without form elicitation
     returns ``sent=False`` and does not call the SDK.
     """
     session = _current_session()
     if not form_supported(session):
+        return ElicitOutcome(False, None)
+    if not _back_channel_supported():
         return ElicitOutcome(False, None)
     method = getattr(session, "elicit_form", None) or getattr(session, "elicit", None)
     if method is None:
@@ -131,7 +152,7 @@ async def elicit(tool: str, entry: str) -> ElicitOutcome:
         result = await asyncio.wait_for(
             method(
                 message=f"Allow {tool} to use {entry}?",
-                requestedSchema=_ASK_SCHEMA,
+                requested_schema=_ASK_SCHEMA,
             ),
             timeout=ELICIT_TIMEOUT_SECONDS,
         )
