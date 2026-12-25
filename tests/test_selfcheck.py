@@ -454,3 +454,68 @@ class TestSelfcheckDoesNotTouchTheUpdateNotice:
         assert rc in (0, 1)
         out = capsys.readouterr().out
         assert "not checked (--no-network)" in out or "no-network" in out
+
+
+class TestUtf8OnWindows:
+    """The server speaks UTF-8; its instructions contain emoji/em dashes.
+
+    Leaving Popen's encoding unset made Windows decode the pipes as cp1252, the reader thread
+    died on the first frame, and selfcheck waited the full timeout before reporting a false
+    initialize timeout.
+    """
+
+    def test_spawn_child_asks_for_utf8_decoding(self, monkeypatch):
+        captured: dict = {}
+
+        class FakeProc:
+            pass
+
+        def fake_popen(argv, **kwargs):
+            captured.update(kwargs)
+            return FakeProc()
+
+        monkeypatch.setattr(selfcheck.subprocess, "Popen", fake_popen)
+        selfcheck._spawn_child(["python", "-c", "pass"], selfcheck.neutral_cwd())
+        assert captured["encoding"] == "utf-8"
+        assert captured["errors"] == "replace"
+
+    def test_real_child_emoji_frame_is_decoded(self, monkeypatch):
+        import queue as queue_mod
+
+        monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+        code = (
+            "import json;"
+            "print(json.dumps({'jsonrpc':'2.0','id':1,'result':"
+            "{'instructions':'\\U0001f6e0 \\u2014'}}))"
+        )
+        proc = selfcheck._spawn_child([sys.executable, "-c", code], selfcheck.neutral_cwd())
+        frames: queue_mod.Queue = queue_mod.Queue()
+        errors: list[str] = []
+        try:
+            selfcheck._read_lines(proc.stdout, frames, errors)
+            proc.wait(timeout=10)
+        finally:
+            proc.kill()
+        assert errors == []
+        frame = frames.get_nowait()
+        assert "\U0001f6e0" in frame["result"]["instructions"]
+        assert "\u2014" in frame["result"]["instructions"]
+
+    def test_reader_decode_error_is_reported_not_swallowed(self, monkeypatch, stub_python, capsys):
+        class BadStdout:
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                raise UnicodeDecodeError("utf-8", b"\x90", 0, 1, "invalid start byte")
+
+        child = FakeChild()
+        child.stdout = BadStdout()
+        monkeypatch.setattr(selfcheck, "_spawn_child", lambda argv, cwd: child)
+        monkeypatch.setattr(selfcheck, "CHILD_TIMEOUT_S", 0.3)
+        stub_installed(monkeypatch, "0.5.2")
+
+        assert selfcheck.main([]) == 1
+        out = capsys.readouterr().out
+        assert "could not be read" in out
+        assert "UnicodeDecodeError" in out
