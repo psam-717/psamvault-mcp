@@ -334,8 +334,9 @@ def probe_served(python: str, timeout: float | None = None) -> dict:
     stderr_lines: list[str] = []
     io_error: list[str] = []
     read_error: list[str] = []
+    stderr_error: list[str] = []
     threading.Thread(target=_read_lines, args=(proc.stdout, frames, read_error), daemon=True).start()
-    threading.Thread(target=_read_stderr, args=(proc.stderr, stderr_lines, read_error), daemon=True).start()
+    threading.Thread(target=_read_stderr, args=(proc.stderr, stderr_lines, stderr_error), daemon=True).start()
 
     def send(message: dict) -> None:
         try:
