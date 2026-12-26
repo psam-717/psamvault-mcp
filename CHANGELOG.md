@@ -9,7 +9,7 @@ contract calls newest, so the two cannot silently drift apart.
 
 Releases up to and including 0.4.6 predate this file — see the [GitHub releases](https://github.com/psam-717/psamvault-mcp/releases).
 
-## 0.7.0
+## 0.7.0 — 2026-12-26
 
 ### Upgrade notes
 
@@ -50,9 +50,11 @@ has the details.
 - fix(cmd): the list of psamvault commands that print a secret is checked after expansion, and for each command of a line when `allow_shell` is on. `true && pv get x` got past it before.
 - fix(cmd): a `NAME=value` prefix can no longer clear `PSAMVAULT_AGENT`.
 - fix(cmd): on Windows, an argument with a character `cmd.exe` acts on is refused when the program is a batch file such as `npm.cmd`.
+- fix(cli): on Windows, `psamvault-mcp compat --help` and some messages of the maintenance subcommands stopped with a `UnicodeEncodeError` when their output was captured.
 
 ### Tests
 
+- test(cmd): the calls of the Windows test run in CI on Windows, with real npm and twine.
 - test(cmd): each documented command gives a stub program the same arguments and environment as `/bin/sh` did.
 
 ## 0.6.0 — 2026-12-26
