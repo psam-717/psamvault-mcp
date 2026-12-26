@@ -52,7 +52,7 @@ from mcp_server.session import (
     user_facing_keyring_error,
 )
 
-from mcp_server import tools
+from mcp_server import access_commands, tools
 from mcp_server.mcp_gate import AskRequired
 from mcp_server.mcp_use import TOOLS as _GATED_TOOLS
 
@@ -97,7 +97,9 @@ _SERVER_INSTRUCTIONS = (
         "A warning on any result means the user has something to decide, such as a host nobody has listed: "
         "tell them what it says and do not run the command yourself.\n\n"
 
-        "5. ALWAYS call search_vault_tools first to find the right tool for your task. "
+        "5. Only the user can change what a secret may be used for. " + access_commands.as_text() + "\n\n"
+
+        "6. ALWAYS call search_vault_tools first to find the right tool for your task. "
         "If you are unsure which sites are stored, call list_vault_sites(). "
         "If you are unsure whether a credential exists, call check_credential_exists(site_name) first.\n\n"
 
@@ -144,7 +146,8 @@ _GATED_POLICY = (
     "A refusal starts with STOP and is returned before the OS keyring is read. "
     "After an allow, a locked or unreachable keyring returns the ✗ keyring message: unlock it and retry. "
     "That message is not a missing login. "
-    "A human grants the tool with `psamvault policy allow-tool <entry> <tool>`. "
+    "A human grants the tool with `psamvault policy allow-tool <entry> <tool>`; "
+    "search_vault_tools('allow') lists the commands for everything else. "
     "Do not edit policy.json, do not run psamvault, and do not retry a refusal."
 )
 _ENTRY_DESCRIPTION = (
@@ -278,7 +281,8 @@ TOOL_DEFINITIONS = [
             "  search_vault_tools('')          → all tools\n"
             "  search_vault_tools('login')     → browser_login\n"
             "  search_vault_tools('api')       → use_credential\n"
-            "  search_vault_tools('check')     → check_credential_exists"
+            "  search_vault_tools('check')     → check_credential_exists\n"
+            "  search_vault_tools('allow')     → the commands the user runs to allow or block something"
         ),
         input_schema={
             "type": "object",
@@ -1012,6 +1016,9 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
                 if query in k or query in v.lower()
             }
             result = matches if matches else _TOOL_REGISTRY
+            if access_commands.matches(query):
+                # First, so it is read before the tools: none of them changes access.
+                result = {"(not a tool) changing access": access_commands.as_text(), **result}
         else:
             result = _TOOL_REGISTRY
         return [TextContent(type="text", text=json.dumps(result, indent=2))]

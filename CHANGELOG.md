@@ -68,6 +68,7 @@ has the details.
 ### Added
 
 - feat(policy): an entry can have its own mode, `entries.<name>.mcp_use`, which replaces `mcp_use` for that entry. It covers tools, `ask_each_time`, hosts and export files, so the vault can stay on `audit` while a few keys refuse what nobody listed. A human sets it for 1 to 3 entries with `psamvault policy mode` (psamvault 0.8.3 or later). `get_version` lists the entries that have one.
+- feat(guide): the server instructions carry the exact `psamvault policy` command for each thing a user can allow or block, and `search_vault_tools("allow")` returns them. An agent asked to change access can hand over a command that is ready to paste.
 
 ### Fixed
 
