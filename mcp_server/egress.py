@@ -55,7 +55,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from mcp_server import mcp_use, verify_recipes
+from mcp_server import verify_recipes
 from mcp_server import policy as mcp_policy
 from mcp_server.public_suffix import registrable_domain
 
@@ -68,9 +68,9 @@ def policy_path() -> Path:
     return Path.home() / ".psamvault" / "policy.json"
 
 
-def refuses_unlisted_hosts(path: Path | None = None) -> bool:
-    """True when a host outside the list stops the call. Otherwise it is a warning."""
-    return mcp_policy.load(path).mcp_use == mcp_use.MODE_ENFORCE
+def refuses_unlisted_hosts(entry: str) -> bool:
+    """True when a host outside this entry's list stops the call. Otherwise it is a warning."""
+    return mcp_policy.refuses_unlisted(mcp_policy.load(), entry)
 
 
 @dataclass

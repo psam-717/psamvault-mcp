@@ -262,7 +262,7 @@ def _add_warning(result: dict, lines: list[str | None]) -> dict:
     return result
 
 
-def _key_destination(argument: str, url: str | None, binding: dict, *,
+def _key_destination(argument: str, url: str | None, entry: str, binding: dict, *,
                      local: bool = False) -> tuple[str | None, str | None]:
     """``(refusal, warning)`` for a URL argument that receives the key itself.
 
@@ -278,7 +278,7 @@ def _key_destination(argument: str, url: str | None, binding: dict, *,
         if local and (host == "localhost" or host.endswith(".localhost") or (address and address.is_loopback)):
             return None, None
         return f"{argument}: {internal}", None
-    if egress.refuses_unlisted_hosts():
+    if egress.refuses_unlisted_hosts(entry):
         found = egress.refusal(url, **binding)
         return (f"{argument}: {found}" if found else None), None
     return None, egress.refusal(url, warn=True, **binding)
@@ -713,7 +713,7 @@ async def use_credential(
         policy = egress.load_policy()
         binding = _binding_kwargs(site_name, encrypted_entry, decrypted, entry_type)
 
-        refuse_unlisted = egress.refuses_unlisted_hosts()
+        refuse_unlisted = egress.refuses_unlisted_hosts(site_name)
 
         if inject_as == "bearer_token":
             secret_header = ("Authorization", f"Bearer {credential_value}")
@@ -1152,7 +1152,7 @@ async def run_with_credential(
         # see that.
         policy = egress.load_policy()
         binding = _binding_kwargs(site_name, encrypted_entry, decrypted, entry_type)
-        refuse_unlisted = egress.refuses_unlisted_hosts()
+        refuse_unlisted = egress.refuses_unlisted_hosts(site_name)
         warnings: list[str] = []
         _url_re = re.compile(r"(?i)https?://[^\s\"'<>|;&$`!(){}]+")
         # Each word is read as the program receives it: with the value of every
@@ -1296,7 +1296,7 @@ async def export_key_to_mcp_config(
     unlisted = limits.export_path(
         loaded, config_path, _own_file(config_targets.resolve_hermes_config_path), "config_path"
     )
-    if unlisted and limits.refuses(loaded):
+    if unlisted and mcp_policy.refuses_unlisted(loaded, key_name):
         return {"error": unlisted}
 
     try:
@@ -1350,7 +1350,7 @@ async def export_key_to_mcp_config(
     binding = _binding_kwargs(key_name, encrypted_entry, decrypted, "api_key")
     warnings = [unlisted]
     for argument, address, local in (("url", url, True), ("verify_url", verify_url, False)):
-        refused, warning = _key_destination(argument, address, binding, local=local)
+        refused, warning = _key_destination(argument, address, key_name, binding, local=local)
         if refused:
             return {"error": refused}
         warnings.append(warning)
@@ -1494,7 +1494,7 @@ async def export_key_to_env_file(
     unlisted = limits.export_path(
         loaded, env_path, _own_file(lambda: config_targets.resolve_agent_env_path(agent)), "env_path"
     )
-    if unlisted and limits.refuses(loaded):
+    if unlisted and mcp_policy.refuses_unlisted(loaded, key_name):
         return {"error": unlisted}
     session_block = _session_block()
     if session_block:
@@ -1519,7 +1519,7 @@ async def export_key_to_env_file(
         return {"error": str(exc)}
 
     binding = _binding_kwargs(key_name, encrypted_entry, decrypted, "api_key")
-    refused, warning = _key_destination("verify_url", verify_url, binding)
+    refused, warning = _key_destination("verify_url", verify_url, key_name, binding)
     if refused:
         return {"error": refused}
 
@@ -1659,7 +1659,7 @@ async def verify_api_key(
         }
 
     binding = _binding_kwargs(key_name, encrypted_entry, decrypted, "api_key")
-    refused, warning = _key_destination("verify_url", verify_url, binding)
+    refused, warning = _key_destination("verify_url", verify_url, key_name, binding)
     if refused:
         return {
             "success": False,

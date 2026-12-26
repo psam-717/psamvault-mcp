@@ -15,6 +15,10 @@ and one JSONL row in ``~/.psamvault/audit.jsonl``. Keep ``decide``,
 * ``off`` — the tool list and ``ask_each_time`` are not consulted. The use
   is still audited, reason ``mcp-use-off``.
 
+``entries.<name>.mcp_use`` is the same setting for one entry and replaces the
+top-level one there. ``enforce`` on an entry allows only its own list, without the
+starter tools. An unknown value on an entry is ``enforce`` plus a warning.
+
 An unrecognised ``mcp_use``, and a file that cannot be read, is the default plus
 a warning. The starter tools still work, so a typo does not stop everything.
 

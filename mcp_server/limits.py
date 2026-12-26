@@ -14,15 +14,10 @@ import os
 import shlex
 from pathlib import Path
 
-from mcp_server import command_line, mcp_use, policy
+from mcp_server import command_line, policy
 
 # The psamvault release that has allow-path and allow-shell.
 CLI_NEEDED = "0.8.2"
-
-
-def refuses(loaded: policy.Policy) -> bool:
-    """True when something nobody listed is refused. False makes it a warning."""
-    return loaded.mcp_use == mcp_use.MODE_ENFORCE
 
 
 def shell(loaded: policy.Policy, parsed: command_line.Parsed) -> str | None:

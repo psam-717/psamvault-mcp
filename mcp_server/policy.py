@@ -39,6 +39,9 @@ class Policy:
     mcp_use_chosen: bool = False
     entry_tools: dict[str, list[str]] = field(default_factory=dict)
     entry_ask: dict[str, bool] = field(default_factory=dict)
+    # ``entries.<name>.mcp_use``: a mode for one entry, instead of ``mcp_use``.
+    # An unknown value is enforce: a human meant to treat this entry differently.
+    entry_modes: dict[str, str] = field(default_factory=dict)
     # Files the export tools may write besides an agent host's own (``export_paths``).
     export_paths: list[str] = field(default_factory=list)
     # ``run_with_credential.allow_shell``. Only JSON ``true`` counts.
@@ -141,6 +144,13 @@ def _load_entry_tools(loaded: Policy, name: str, spec: dict) -> None:
                     accepted.append(verdict.normalized)
             loaded.entry_tools[name] = accepted
 
+    if spec.get("mcp_use") is not None:
+        mode = spec["mcp_use"]
+        if not isinstance(mode, str) or mode not in mcp_use.MODES:
+            loaded.warnings.append(f"entries[{name!r}].mcp_use: unknown mode {mode!r} — using enforce")
+            mode = mcp_use.MODE_ENFORCE
+        loaded.entry_modes[name] = mode
+
     if "ask_each_time" not in spec or spec.get("ask_each_time") is None:
         return
     flag = spec.get("ask_each_time")
@@ -202,13 +212,48 @@ def mcp_use_notice(loaded: Policy) -> str | None:
     return mcp_use.absent_default_notice(implicit=loaded.mcp_use_implicit)
 
 
+def entry_mode(loaded: Policy, entry: str) -> str | None:
+    """The mode a human set for this entry alone, or None when it follows ``mcp_use``.
+
+    A policy key with the entry's own name wins over one that is only its leaf. A bare
+    name can also be looked up as ``project/.env/KEY``, so a policy key ending in it
+    counts too, but only to refuse more: otherwise leaving the project out of the name
+    would get around ``enforce``.
+    """
+    text = (entry or "").strip().casefold()
+    leaf = text.rsplit("/", 1)[-1].strip()
+    own, by_leaf, longer = [], [], []
+    for name, mode in loaded.entry_modes.items():
+        key = name.strip().casefold()
+        if key == text:
+            own.append(mode)
+        elif key == leaf:
+            by_leaf.append(mode)
+        elif key.rsplit("/", 1)[-1].strip() == text:
+            longer.append(mode)
+    found = own or by_leaf
+    if mcp_use.MODE_ENFORCE in found + longer:
+        return mcp_use.MODE_ENFORCE
+    if mcp_use.MODE_AUDIT in found:
+        return mcp_use.MODE_AUDIT
+    return mcp_use.MODE_OFF if found else None
+
+
+def refuses_unlisted(loaded: Policy, entry: str) -> bool:
+    """True when a tool, host or file nobody listed is refused for this entry."""
+    return (entry_mode(loaded, entry) or loaded.mcp_use) == mcp_use.MODE_ENFORCE
+
+
 def mcp_plan(loaded: Policy, entry: str, tool: str) -> mcp_use.McpPlan:
     """The decision for one use of one entry, before elicitation.
 
     Every policy key whose trimmed name casefolds to the argument or its leaf
     contributes. Tool lists are unioned. ``ask`` is true only under
     ``enforce`` when a match has ``ask_each_time`` and the use is allowed.
+    :func:`entry_mode` replaces ``mcp_use`` when it has one.
     """
+    own_mode = entry_mode(loaded, entry)
+    mode = own_mode or loaded.mcp_use
     wanted = _entry_names(entry)
     tools: list[str] = []
     flag = False
@@ -220,14 +265,16 @@ def mcp_plan(loaded: Policy, entry: str, tool: str) -> mcp_use.McpPlan:
     for name, enabled in loaded.entry_ask.items():
         if name.strip().casefold() in wanted and enabled:
             flag = True
-    decision, reason = mcp_use.decide(loaded.mcp_use, tools, tool, starter=not loaded.mcp_use_chosen)
-    ask = mcp_use.should_ask(loaded.mcp_use, decision, ask_each_time=flag)
+    decision, reason = mcp_use.decide(
+        mode, tools, tool, starter=own_mode is None and not loaded.mcp_use_chosen
+    )
+    ask = mcp_use.should_ask(mode, decision, ask_each_time=flag)
     return mcp_use.McpPlan(
         decision=decision,
         reason=reason,
         ask=ask,
-        mcp_use=loaded.mcp_use,
-        notice=mcp_use_notice(loaded),
+        mcp_use=mode,
+        notice=None if own_mode else mcp_use_notice(loaded),
     )
 
 
@@ -246,8 +293,11 @@ def _entry_names(entry: str) -> set[str]:
 def mode_status(path: Path | None = None) -> dict:
     """What ``get_version`` reports. The notice is not added to tool results."""
     loaded = load(path)
-    return {
+    status = {
         "mode": loaded.mcp_use,
         "notice": mcp_use_notice(loaded),
         "warnings": list(loaded.warnings),
     }
+    if loaded.entry_modes:
+        status["entries"] = dict(loaded.entry_modes)
+    return status

@@ -216,7 +216,9 @@ def _refusal(tool: str, entry: str | None, reason: str, mode: str, loaded: polic
     shown = entry if entry else ""
     if reason == mcp_use.REASON_NOT_LISTED:
         command = f"psamvault policy allow-tool {shlex.quote(shown)} {shlex.quote(tool)}"
-        if loaded is not None and not loaded.mcp_use_chosen:
+        if loaded is not None and policy.entry_mode(loaded, shown):
+            why = f"mcp_use is {mode} for this entry. "
+        elif loaded is not None and not loaded.mcp_use_chosen:
             why = "mcp_use is not set, so a human has to list this tool for the entry. "
         else:
             why = f"mcp_use is {mode}. "
