@@ -50,7 +50,7 @@ has the details.
 
 - test(cmd): each documented command gives a stub program the same arguments and environment as `/bin/sh` did.
 
-## 0.6.0
+## 0.6.0 — 2026-12-26
 
 ### Upgrade notes
 
