@@ -213,3 +213,25 @@ def mock_tool_deps(mock_session, monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
     yield
+
+
+@pytest.fixture
+def audit_policy(request):
+    """``mcp_use: audit``, for tests about what a tool does once it may run.
+
+    With no policy file only the starter tools may use a secret, which
+    ``test_default_policy.py`` covers.
+    """
+    # mock_tool_deps moves the home directory, so it has to go first.
+    if "mock_tool_deps" in request.fixturenames:
+        request.getfixturevalue("mock_tool_deps")
+    target = Path.home() / ".psamvault" / "policy.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    before = target.read_bytes() if target.exists() else None
+    target.write_text('{"mcp_use": "audit"}', encoding="utf-8")
+    target.chmod(0o600)
+    yield target
+    if before is None:
+        target.unlink(missing_ok=True)
+    else:
+        target.write_bytes(before)

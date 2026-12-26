@@ -133,10 +133,10 @@ def test_a_value_is_never_split_or_read_as_a_glob(project):
 
 
 def test_globs_match_sh(project):
-    assert argv("p dist/*", project) == ["p", "dist/a.tar.gz", "dist/b.whl"]
+    assert argv("p dist/*", project) == ["p", os.path.join("dist", "a.tar.gz"), os.path.join("dist", "b.whl")]
     assert argv("p 'dist/*' \"dist/*\" dist/\\*", project) == ["p", "dist/*", "dist/*", "dist/*"]
     assert argv("p no/*.match", project) == ["p", "no/*.match"]
-    assert argv("p dist/.h*", project) == ["p", "dist/.hidden"]
+    assert argv("p dist/.h*", project) == ["p", os.path.join("dist", ".hidden")]
     assert argv("p https://h.example/?q=1", project) == ["p", "https://h.example/?q=1"]
 
 

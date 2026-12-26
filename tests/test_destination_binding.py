@@ -448,21 +448,20 @@ async def test_redirect_to_a_loopback_host_stays_blocked(mock_tool_deps, httpx_m
 
 
 async def test_malformed_policy_does_not_grant_a_host(mock_tool_deps, httpx_mock: HTTPXMock):
-    """It is not ``enforce`` either, so the host is a warning that says the file is broken."""
+    """A broken file is the default mode, so the host is refused, and the refusal says why."""
     path = Path.home() / ".psamvault" / "policy.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("{", encoding="utf-8")
     _mock_vault(httpx_mock, "leakcheck.example")
-    httpx_mock.add_response(url="https://httpbin.org/anything", json={"ok": True})
 
     result = await tools.use_credential("leakcheck.example", "https://httpbin.org/anything")
 
-    assert result["success"] is True
-    assert "httpbin.org" in result["warning"]
-    assert "not valid JSON" in result["warning"]
+    assert "httpbin.org" in result["error"]
+    assert "not valid JSON" in result["error"]
+    assert "psamvault policy allow-host leakcheck.example httpbin.org" in result["error"]
 
 
-@pytest.mark.parametrize("mode", [None, "audit", "off"])
+@pytest.mark.parametrize("mode", ["audit", "off"])
 async def test_an_unlisted_host_is_a_warning_unless_enforced(
     mock_tool_deps, httpx_mock: HTTPXMock, mode
 ):
@@ -493,7 +492,7 @@ async def test_an_allowed_host_has_no_warning(mock_tool_deps, httpx_mock: HTTPXM
 
 
 async def test_the_command_in_a_warning_quotes_the_entry_name(
-    mock_tool_deps, httpx_mock: HTTPXMock
+    mock_tool_deps, audit_policy, httpx_mock: HTTPXMock
 ):
     _mock_vault(httpx_mock, "my; site")
     httpx_mock.add_response(url="https://api.site.example/v1", json={})
@@ -505,7 +504,7 @@ async def test_the_command_in_a_warning_quotes_the_entry_name(
 
 @pytest.mark.parametrize("inject_as", ["bearer_token", "api_key_header", "basic_auth"])
 async def test_a_redirect_to_another_site_does_not_carry_the_secret(
-    mock_tool_deps, httpx_mock: HTTPXMock, inject_as
+    mock_tool_deps, audit_policy, httpx_mock: HTTPXMock, inject_as
 ):
     """The agent chose the first host. The server chose the next one."""
     _mock_api_key(httpx_mock, "gh-prod", service="github", api_key=API_KEY)
@@ -589,7 +588,7 @@ async def test_an_encoded_secret_in_a_redirect_is_found(
 
 @pytest.mark.parametrize("host", ["my_app.example.com", "intranet"])
 async def test_a_redirect_on_one_unusual_host_keeps_the_secret(
-    mock_tool_deps, httpx_mock: HTTPXMock, host
+    mock_tool_deps, audit_policy, httpx_mock: HTTPXMock, host
 ):
     _mock_api_key(httpx_mock, "openai-prod", service="OpenAI", api_key=API_KEY)
     httpx_mock.add_response(
@@ -620,7 +619,7 @@ async def test_a_redirect_to_an_internal_address_does_not_repeat_the_secret(
 
 
 async def test_a_redirect_inside_an_unlisted_site_keeps_working(
-    mock_tool_deps, httpx_mock: HTTPXMock
+    mock_tool_deps, audit_policy, httpx_mock: HTTPXMock
 ):
     _mock_api_key(httpx_mock, "ledger-key", service="Custom Ledger", api_key=API_KEY)
     httpx_mock.add_response(
@@ -640,7 +639,7 @@ async def test_a_redirect_inside_an_unlisted_site_keeps_working(
 
 
 async def test_a_command_url_to_an_unlisted_host_runs_with_a_warning(
-    mock_tool_deps, httpx_mock: HTTPXMock
+    mock_tool_deps, audit_policy, httpx_mock: HTTPXMock
 ):
     _mock_api_key(httpx_mock, "openai-prod", service="OpenAI", api_key=API_KEY)
 
@@ -696,7 +695,7 @@ async def test_the_checked_host_is_the_contacted_host():
 
 @pytest.mark.parametrize("url", ["https://a..example/v1", "https://①27.0.0.1/v1", "https://" + "a" * 64 + ".example/v1"])
 async def test_a_url_with_no_valid_hostname_never_gets_the_secret(
-    mock_tool_deps, httpx_mock: HTTPXMock, url
+    mock_tool_deps, audit_policy, httpx_mock: HTTPXMock, url
 ):
     _mock_api_key(httpx_mock, "openai-prod", service="OpenAI", api_key=API_KEY, copies=2)
 
@@ -711,7 +710,7 @@ async def test_a_url_with_no_valid_hostname_never_gets_the_secret(
 
 
 async def test_a_command_url_to_an_internal_address_is_still_refused(
-    mock_tool_deps, httpx_mock: HTTPXMock
+    mock_tool_deps, audit_policy, httpx_mock: HTTPXMock
 ):
     _mock_api_key(httpx_mock, "openai-prod", service="OpenAI", api_key=API_KEY)
 
@@ -752,7 +751,7 @@ async def test_echoed_secret_is_scrubbed_in_common_encodings(mock_tool_deps, htt
 
 
 async def test_run_with_credential_redacts_base64_and_reversed(
-    mock_tool_deps, httpx_mock: HTTPXMock, tmp_path: Path
+    mock_tool_deps, audit_policy, httpx_mock: HTTPXMock, tmp_path: Path
 ):
     assert base64.b64encode(SITE_PASSWORD.encode()).decode() == SITE_PASSWORD_B64
     _mock_api_key(httpx_mock, "leak-key", service="Custom Ledger", api_key=SITE_PASSWORD)
@@ -806,7 +805,7 @@ async def test_command_url_to_a_foreign_host_is_refused(mock_tool_deps, httpx_mo
     assert SITE_PASSWORD not in json.dumps(result)
 
 
-async def test_command_url_on_the_sites_own_host_is_allowed(mock_tool_deps, httpx_mock: HTTPXMock):
+async def test_command_url_on_the_sites_own_host_is_allowed(mock_tool_deps, audit_policy, httpx_mock: HTTPXMock):
     _mock_vault(httpx_mock, "leakcheck.example")
 
     result = await tools.run_with_credential(

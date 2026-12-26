@@ -250,7 +250,7 @@ async def test_a_commit_message_that_mentions_get_still_runs(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name == "nt", reason="POSIX command substitution")
 async def test_substitution_bypass_still_marks_the_child_as_an_agent(tmp_path):
-    """The string check lets ``$(echo pv) get`` through. The child still sees the marker."""
+    """A command substitution needs a shell. With one, the child still sees the marker."""
     pv = tmp_path / "pv"
     pv.write_text(
         "#!/bin/sh\nprintf 'AGENT=%s\\n' \"$PSAMVAULT_AGENT\"\n",
@@ -265,6 +265,7 @@ async def test_substitution_bypass_still_marks_the_child_as_an_agent(tmp_path):
         env_var_name="TWINE_PASSWORD",
         extra_env={"PATH": path, "PSAMVAULT_AGENT": "0"},
         timeout=30,
+        allow_shell=True,
     )
     assert result.get("error") is None, result
     assert result["exit_code"] == 0, result

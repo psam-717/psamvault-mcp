@@ -1,6 +1,6 @@
 # psamvault-mcp
 
-**v0.6.0** — MCP server for [psamvault](https://pypi.org/project/psamvault/).
+**v0.7.0** — MCP server for [psamvault](https://pypi.org/project/psamvault/).
 
 Lets AI agents use your stored credentials without ever seeing their plaintext values. Also integrates with [pv-dotenv](https://pypi.org/project/pv-dotenv/) for runtime credential resolution in your `.env` files.
 
@@ -38,21 +38,23 @@ Tools are grouped into three categories. Always start in **Entry & Orientation**
 | Tool | What it does |
 |------|-------------|
 | **`list_api_keys`** | Lists all stored API key names with service hints and project grouping — never returns key values |
-| **`use_credential`** | Authenticated HTTP to that entry's own site or the API key's service. Any other host gets a warning, or is refused under `mcp_use` `enforce`. The response is returned with the secret scrubbed out |
+| **`use_credential`** | Authenticated HTTP to that entry's own site or the API key's service. Any other host is refused, or gets a warning when `mcp_use` is `audit`. The response is returned with the secret scrubbed out |
 | **`run_with_credential`** | A CLI that reads a token from the environment or stdin. URLs in the command are host-checked. Output is scrubbed of the secret and its common encodings |
 | **`scan_and_protect`** | Scans a project directory for `.env` files, encrypts secrets into psamvault, replaces plaintext with `psamvault:KEY` placeholders |
 | **`export_key_to_mcp_config`** | Exports a vault API key directly into a client MCP config file (Hermes — the only host whose config shape is verified) — auto-verifies HTTP keys before writing |
 | **`export_key_to_env_file`** | Exports a vault API key into an agent's `.env` as an environment variable (default `HERMES_HOME/.env`) — updates in place, backs up, auto-verifies |
 | **`verify_api_key`** | Verifies a stored API key is valid against its provider's API — returns status, provider, and verification result |
 
-> **Changed in v0.6.0:** nothing new is refused. A call that 0.7.0 will refuse now says so in a `warning`,
-> with the command that keeps it working. See
-> [What 0.7.0 will refuse](docs/guides/mcp-use.md#what-070-will-refuse).
+> **Breaking in v0.7.0:** some calls that worked before are refused until you allow them once: running a
+> command with a secret, exporting a key to a file, and sending a secret to a host it does not belong to.
+> Commands also run without a shell, so a pipe or `&&` is refused. Each refusal names the command that
+> allows it, and `psamvault policy mcp-use audit` keeps the old behaviour for all but the shell. See
+> [What else is refused](docs/guides/mcp-use.md#what-else-is-refused-and-how-to-allow-it).
 >
 > **Changed in v0.5.6:** a call that sends a secret to a host psamvault cannot tie to it still works, and
 > the result now has a `warning`. GitHub, OpenRouter, Render and Tavily keys are known. For any other
 > key, a human allows the host once: `psamvault policy allow-host <entry> <host>` (psamvault 0.8.0 or
-> later). 0.7.0 will refuse the hosts nobody allowed. See the [changelog](CHANGELOG.md).
+> later). From 0.7.0 the hosts nobody allowed are refused. See the [changelog](CHANGELOG.md).
 >
 > **New in v0.5.6:** `generate_and_store_password` — store a new site password without ever seeing it.
 
@@ -115,11 +117,11 @@ psamvault decrypts the credential locally, sends it only to that site
 (or the key's service), and returns the response with the secret scrubbed out
 ```
 
-Before any of that, `mcp_use` in `~/.psamvault/policy.json` decides whether the tool may use the secret at all. `audit` (the default when the key is absent) records the use and allows it, and does not ask. `enforce` refuses a tool that is not in `entries.<name>.allow_tools`, and asks in chat only when `ask_each_time` is true. `off` records the use and does not consult the list. A refusal starts with `STOP` and names `psamvault policy allow-tool <entry> <tool>` for a human. The check runs before decryption and before the host check. `get_version` reports the mode and, when the key is absent, the notice that 0.7.0 will default to enforce. Discovery tools are not gated. See [MCP use policy](docs/guides/mcp-use.md).
+Before any of that, `mcp_use` in `~/.psamvault/policy.json` decides whether the tool may use the secret at all. With no mode set, only `use_credential`, `browser_login` and `verify_api_key` may use a secret without being listed. `audit` records the use and allows it, and does not ask. `enforce` refuses a tool that is not in `entries.<name>.allow_tools`, and asks in chat only when `ask_each_time` is true. `off` records the use and does not consult the list. A refusal starts with `STOP` and names `psamvault policy allow-tool <entry> <tool>` for a human. The check runs before decryption and before the host check. `get_version` reports the mode and, when the key is absent, a notice that says which tools that allows. Discovery tools are not gated. See [MCP use policy](docs/guides/mcp-use.md).
 
-A site password goes to the registrable domain of its site name or login URL, and to subdomains of that domain. An API key goes to hosts its service already names (a bundled verify recipe such as `github` → `api.github.com`, or a hostname in the service, the service hint, or the key name), including that registrable domain and its subdomains. For any other host, `mcp_use` `enforce` refuses the call. Every other mode, including the default, makes the request and adds a `warning` to the result that names the command to run: `psamvault policy allow-host <entry> <host>` (psamvault 0.8.0 or later). A redirect never carries the secret to another site that is not listed. There is no MCP parameter that grants a host. `target_url` must be an absolute `http` or `https` URL. Loopback and private addresses stay blocked.
+A site password goes to the registrable domain of its site name or login URL, and to subdomains of that domain. An API key goes to hosts its service already names (a bundled verify recipe such as `github` → `api.github.com`, or a hostname in the service, the service hint, or the key name), including that registrable domain and its subdomains. Any other host is refused, unless `mcp_use` is `audit` or `off`: then the request is made and the result has a `warning`. Both name the command to run: `psamvault policy allow-host <entry> <host>` (psamvault 0.8.0 or later). A redirect never carries the secret to another site that is not listed. There is no MCP parameter that grants a host. `target_url` must be an absolute `http` or `https` URL. Loopback and private addresses stay blocked.
 
-The response scrub (raw value, reversed text, base64, URL-encoding, hex, and the basic-auth blob) is defence in depth. The host check is the boundary under `enforce`.
+The response scrub (raw value, reversed text, base64, URL-encoding, hex, and the basic-auth blob) is defence in depth. The host check is the boundary.
 
 Supports three injection modes:
 - **Bearer token** — `Authorization: Bearer ***`
@@ -492,7 +494,7 @@ Tools are grouped by purpose so AI agents can find the right tool faster:
 | Tool | Description |
 |---|---|
 | `list_api_keys` | List stored API key names with service hints and project grouping (never key values). Optional `project_name` filter |
-| `use_credential` | Authenticated HTTP to the entry's own site or the API key's service — other hosts get a warning, or are refused under `enforce`; the response is scrubbed |
+| `use_credential` | Authenticated HTTP to the entry's own site or the API key's service — other hosts are refused, or get a warning when `mcp_use` is `audit`; the response is scrubbed |
 | `run_with_credential` | CLI with the credential in env or stdin — URLs in the command are host-checked; output is scrubbed of the secret and its encodings |
 | `scan_and_protect` | Scan a project for `.env` secrets, encrypt them into psamvault, replace with placeholders. Supports `project_name` for per-project namespacing |
 | `export_key_to_mcp_config` | Export a vault API key into a client MCP config file (Hermes — the only host whose config shape is verified) — auto-verifies HTTP keys before write, with `skip_verify` / `verify_url` overrides |

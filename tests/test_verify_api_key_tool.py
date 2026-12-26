@@ -128,7 +128,7 @@ class TestVerifyApiKeyTool:
 
     @pytest.mark.asyncio
     async def test_unknown_provider_with_verify_url_200__verified(
-        self, mock_tool_deps, monkeypatch, httpx_mock: HTTPXMock
+        self, mock_tool_deps, audit_policy, monkeypatch, httpx_mock: HTTPXMock
     ):
         await _fake_lookup(monkeypatch, "rnd_acme_key_e5", service="acme")
         httpx_mock.add_response(url="https://api.acme.dev/v1/whoami", status_code=200)

@@ -18,6 +18,8 @@ from conftest import TEST_VEK
 
 from mcp_server import api_client, tools
 
+pytestmark = pytest.mark.usefixtures("audit_policy")
+
 RENDER_VERIFY_URL = "https://api.render.com/v1/owners"
 SECRET = "rnd_super_secret_789"
 

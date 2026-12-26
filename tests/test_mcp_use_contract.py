@@ -61,15 +61,25 @@ def test_the_consuming_tools_are_the_contract():
     assert "generate_and_store_password" not in mcp_use.TOOLS
 
 
-def test_absent_file_is_audit_and_does_not_refuse(tmp_path):
+def test_absent_file_allows_only_the_starter_tools(tmp_path):
     loaded = policy.load(tmp_path / "nope.json")
-    assert loaded.mcp_use == "audit"
+    assert loaded.mcp_use == "enforce"
     assert loaded.mcp_use_implicit is True
     assert loaded.entry_tools == {}
     assert loaded.entry_ask == {}
-    plan = policy.mcp_plan(loaded, "ledger-key", "use_credential")
-    assert (plan.decision, plan.reason, plan.ask) == ("allow", "not-listed", False)
-    assert plan.notice == mcp_use.ABSENT_DEFAULT_NOTICE
+    decided = {tool: policy.mcp_plan(loaded, "ledger-key", tool) for tool in mcp_use.TOOLS}
+    assert {tool for tool, plan in decided.items() if plan.decision == "allow"} == {
+        "use_credential", "browser_login", "verify_api_key",
+    } == set(mcp_use.STARTER_TOOLS)
+    assert decided["use_credential"].reason == "starter"
+    assert decided["run_with_credential"].reason == "not-listed"
+    assert decided["use_credential"].notice == mcp_use.ABSENT_DEFAULT_NOTICE
+
+
+def test_an_explicit_enforce_does_not_get_the_starter_tools(tmp_path):
+    loaded = policy.load(write_policy(tmp_path, {"mcp_use": "enforce"}))
+    assert loaded.mcp_use_chosen is True
+    assert all(policy.mcp_plan(loaded, "ledger-key", tool).decision == "deny" for tool in mcp_use.TOOLS)
 
 
 def test_older_file_without_mcp_keys_is_not_rewritten(tmp_path):
@@ -85,33 +95,34 @@ def test_older_file_without_mcp_keys_is_not_rewritten(tmp_path):
         os.chmod(target, 0o600)
     before = target.read_bytes()
     loaded = policy.load(target)
-    assert loaded.mcp_use == "audit"
+    assert loaded.mcp_use == "enforce"
     assert loaded.mcp_use_implicit is True
     assert loaded.entry_tools == {}
     assert loaded.warnings == []
     assert target.read_bytes() == before
     plan = policy.mcp_plan(loaded, "LEDGER-KEY", "browser_login")
-    assert (plan.decision, plan.reason, plan.ask) == ("allow", "not-listed", False)
+    assert (plan.decision, plan.reason, plan.ask) == ("allow", "starter", False)
 
 
-def test_unknown_mcp_use_falls_back_to_audit_without_the_flip_notice(tmp_path):
+def test_unknown_mcp_use_is_the_default_with_a_warning(tmp_path):
     loaded = policy.load(write_policy(tmp_path, {"mcp_use": "enforced"}))
-    assert loaded.mcp_use == "audit"
+    assert loaded.mcp_use == "enforce"
     assert loaded.mcp_use_implicit is False
+    assert policy.mcp_plan(loaded, "k", "use_credential").reason == "starter"
     assert policy.mcp_use_notice(loaded) is None
     assert any("unknown mcp_use 'enforced'" in warning for warning in loaded.warnings)
 
 
 def test_null_mcp_use_is_the_absent_default(tmp_path):
     loaded = policy.load(write_policy(tmp_path, {"mcp_use": None}))
-    assert loaded.mcp_use == "audit"
+    assert loaded.mcp_use == "enforce"
     assert loaded.mcp_use_implicit is True
     assert policy.mcp_use_notice(loaded) == mcp_use.ABSENT_DEFAULT_NOTICE
 
 
-def test_a_non_object_file_is_audit_and_does_not_raise(tmp_path):
+def test_a_non_object_file_is_the_default_and_does_not_raise(tmp_path):
     loaded = policy.load(write_policy(tmp_path, "[1, 2]"))
-    assert loaded.mcp_use == "audit"
+    assert loaded.mcp_use == "enforce"
     assert loaded.mcp_use_implicit is True
     assert loaded.entry_tools == {}
     assert loaded.warnings
@@ -242,7 +253,9 @@ def test_only_json_true_sets_ask_each_time(tmp_path):
     assert loaded.entry_ask["b"] is False
     assert loaded.entry_ask["c"] is False
     assert "d" not in loaded.entry_ask
-    assert policy.mcp_plan(loaded, "a", "use_credential").ask is False  # mode is audit
+    assert policy.mcp_plan(loaded, "a", "use_credential").ask is True  # a starter tool, and the default asks
+    loaded.mcp_use = "audit"
+    assert policy.mcp_plan(loaded, "a", "use_credential").ask is False
 
 
 def test_explicit_audit_has_no_notice(tmp_path):

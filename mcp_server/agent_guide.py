@@ -201,6 +201,32 @@ This includes trigger phrases like "log into", "log in to", "sign into",
 "sign in to", "sign on to", "authenticate to", "access my account on",
 "enter my password for", "fill in credentials for", or "login to".
 
+### When the user asks to allow, block or restrict something
+Only a human can change the policy. Reply with the exact command, one per line,
+with the real names filled in. Do not run it, and do not edit `policy.json`.
+
+| To | The user runs |
+|---|---|
+| Let one tool use an entry | `psamvault policy allow-tool <entry> <tool>` |
+| Take a tool off an entry's list | `psamvault policy remove-tool <entry> <tool>` |
+| Ask in chat before each use (needs enforce) | `psamvault policy ask-each-time <entry> on\\|off` |
+| Let an entry's secret go to a host | `psamvault policy allow-host <entry> <host>` |
+| Take a host off an entry's list | `psamvault policy remove-host <entry> <host>` |
+| Let the export tools write a file | `psamvault policy allow-path <file>` |
+| Take a file off that list | `psamvault policy remove-path <file>` |
+| Let commands use pipes, && and redirects, for every entry | `psamvault policy allow-shell on\\|off` |
+| Block unlisted tools for 1 to 3 entries | `psamvault policy mode enforce <entry>...` |
+| Let an entry follow the whole vault's mode again | `psamvault policy mode inherit <entry>...` |
+| Block unlisted tools for the whole vault | `psamvault policy mcp-use enforce` |
+| Allow every tool and record each use | `psamvault policy mcp-use audit` |
+| See the lists and the mode | `psamvault policy tools` |
+| See the hosts, or the files | `psamvault policy hosts`, `psamvault policy paths` |
+
+To block a tool for one entry, give `psamvault policy mode enforce <entry>`, and
+`remove-tool` as well if the tool is on that entry's list. `remove-tool` on its
+own blocks nothing in `audit` mode. `enforce` blocks every tool that is not
+listed, so also give an `allow-tool` command for each tool the entry should keep.
+
 ### Rule 3: use_credential for API requests
 Use `use_credential` for an authenticated HTTP request to that entry's own site
 or the API key's service. It looks up API key entries first, then falls back to
@@ -208,9 +234,8 @@ vault (site password) entries if no API key is found. A site password belongs on
 the registrable domain of its site name or login URL, and on subdomains of that
 domain. An API key belongs on hosts its service already names (a bundled verify
 recipe, or a hostname in the service, the service hint, or the key name), or on
-a host a human has listed for the entry. Do not send a secret anywhere else. For
-any other host, `mcp_use` `enforce` refuses the call; every other mode,
-including the default, makes it and adds a `warning` to the result. A redirect
+a host a human has listed for the entry. Do not send a secret anywhere else. Any other host is refused, unless `mcp_use` is `audit` or `off`:
+then the call is made and the result has a `warning`. A redirect
 never carries the secret to another site that is not listed. `target_url` must be an absolute http
 or https URL. Loopback and private addresses stay blocked.
 
@@ -221,7 +246,7 @@ back.
 
 The credential value is not a result field. The response body and headers are
 scrubbed of the secret and its common encodings. Scrubbing is defence in depth.
-The host check is the boundary under `enforce`.
+The host check is the boundary.
 
 Supported injection modes:
 - `bearer_token` — Authorization: Bearer *** (default)
@@ -242,8 +267,8 @@ If you are unsure whether a credential exists, call `check_credential_exists`.
 - `browser_login` fills credentials inside a browser — you never see them.
 - `use_credential` injects a credential into an HTTP request to that entry's own
   site or the key's service, and returns the response after scrubbing the secret
-  out of the body and headers. Any other host adds a `warning`, or is refused
-  under `enforce`.
+  out of the body and headers. Any other host is refused, or adds a
+  `warning` when `mcp_use` is `audit`.
 - `run_with_credential` injects a credential into a CLI subprocess. `http(s)` URLs
   in the command follow the same host rule. Stdout and stderr are scrubbed of the
   raw value, the reversed text, and the common encodings. That scrub is defence
@@ -340,9 +365,9 @@ Make an authenticated HTTP request using a credential stored in psamvault
 without the plaintext credential coming back as a result. The MCP server looks
 up API key entries first, falls back to vault entries, decrypts the credential
 locally, and checks the host: that entry's own site, the API key's service, or a
-host a human allowed. Any other host adds a `warning` to the result, or is
-refused under `mcp_use` `enforce`. The response is scrubbed. That scrub
-is defence in depth. The host check is the boundary under `enforce`.
+host a human allowed. Any other host is refused, or adds a `warning`
+to the result when `mcp_use` is `audit`. The response is scrubbed. That scrub
+is defence in depth. The host check is the boundary.
 
 ## Prerequisites
 - The user must be logged in to psamvault (`psamvault login` in their terminal).
@@ -390,11 +415,11 @@ or name matches a bundled verify recipe or already contains the hostname.
   Tell the human the command in the error. For a tool that is not listed that
   command is `psamvault policy allow-tool <entry> <tool>`. Do not run it, do
   not edit `policy.json`, and do not call another tool to obtain the secret.
-  `audit` (the default) records and allows and does not ask. `enforce` refuses
+  With no mode set, only `use_credential`, `browser_login` and `verify_api_key` may use a secret without being listed. `audit` records and allows and does not ask. `enforce` refuses
   an unlisted tool and asks only when `ask_each_time` is true. `off` does not
   consult the list. `get_version` reports the mode.
-- If the result has a `warning`, tell the user what it says. The call worked, and
-  0.7.0 will refuse it until a human allows it. Do not run the command yourself.
+- If the result has a `warning`, tell the user what it says. The call worked,
+  and nobody has listed that host yet. Do not run the command yourself.
 - If the error names `policy.json` or `allow_hosts`, stop. A human runs
   `psamvault policy allow-host <entry> <host>`. Do not run it, do not write
   `~/.psamvault/policy.json`, and do not point the secret at a different host.

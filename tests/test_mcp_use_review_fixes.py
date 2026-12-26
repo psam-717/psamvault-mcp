@@ -78,28 +78,27 @@ def _watch_keyring(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 @pytest.mark.asyncio
-async def test_utf16_policy_is_audit_and_agrees_with_get_version(clean_policy, monkeypatch):
+async def test_utf16_policy_is_the_default_and_agrees_with_get_version(clean_policy, monkeypatch):
     target = _vault() / "policy.json"
     target.write_bytes('{"mcp_use": "audit"}\n'.encode("utf-16"))
     loaded = policy.load()
-    assert loaded.mcp_use == "audit"
+    assert loaded.mcp_use == "enforce"
     assert loaded.mcp_use_implicit is True
     assert loaded.warnings
     status = _version_payload()["mcp_use"]
-    assert status["mode"] == "audit"
+    assert status["mode"] == "enforce"
     assert status["notice"] == mcp_use.ABSENT_DEFAULT_NOTICE
     assert status["warnings"]
     seen = _watch_vek(monkeypatch)
     result = await tools.use_credential("ledger-key", "https://api.ledger.example/v1")
-    assert result.get("mcp_use") != "enforce"
-    assert result.get("reason") != "not-listed"
+    assert "STOP" not in str(result)
     assert seen == []
     rows = audit.read()
     assert len(rows) == 1
     assert (rows[0]["decision"], rows[0]["reason"], rows[0]["mcp_use"], rows[0]["ask"]) == (
         "allow",
-        "not-listed",
-        "audit",
+        "starter",
+        "enforce",
         False,
     )
 
@@ -128,7 +127,7 @@ async def test_valid_utf8_enforce_still_denies_before_the_vek(clean_policy, monk
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("tool", "arguments"), _GATED_CALLS)
 async def test_locked_keyring_after_allow_returns_the_keyring_message(
-    clean_policy, monkeypatch, tmp_path, tool, arguments
+    clean_policy, audit_policy, monkeypatch, tmp_path, tool, arguments
 ):
     marker = tmp_path / "session.json"
     marker.write_text("{}")

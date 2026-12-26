@@ -33,6 +33,8 @@ from conftest import TEST_VEK
 
 from mcp_server import api_client, tools
 
+pytestmark = pytest.mark.usefixtures("audit_policy")
+
 RENDER_VERIFY_URL = "https://api.render.com/v1/owners"
 SAMPLE_CONFIG = """# Hermes Agent configuration
 model: deepseek-v4-flash

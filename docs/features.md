@@ -76,11 +76,11 @@ lookup checks API key entries first, then vault (site password) entries. A site 
 that site's registrable domain and its subdomains. An API key belongs on its service's hosts (a
 bundled verify recipe, or a hostname in the service, the service hint, or the key name) or on a host
 a human listed for that entry in `~/.psamvault/policy.json`. For any other host, `enforce` refuses
-the call. Every other `mcp_use` mode, including the default, makes the request and adds a `warning`
-that names the command to allow the host. A redirect never carries the secret to another site that is not listed.
+the call. `audit` and `off` make the request and add a
+`warning` that names the command to allow the host. A redirect never carries the secret to another site that is not listed.
 Loopback and private addresses stay blocked. The response is what comes back, with the secret
-scrubbed out of the body and headers. That scrub is defence in depth; the host check is the boundary
-under `enforce`. Supported injection modes: `bearer_token`, `api_key_header`, and `basic_auth`. The
+scrubbed out of the body and headers. That scrub is defence in depth; the host check
+is the boundary. Supported injection modes: `bearer_token`, `api_key_header`, and `basic_auth`. The
 `fields` parameter returns only the response keys you need.
 
 **When to reach for it.** When the API host is that entry's own site or the key's service — "check
@@ -93,10 +93,10 @@ Guide: [Credential injection](./guides/credential-injection.md). Tool:
 
 ### Credential injection into commands (`run_with_credential`)
 
-**What it is.** Runs a shell command with a credential injected as an environment variable or stdin
+**What it is.** Runs a program with a credential injected as an environment variable or stdin
 pipe. Use it for a CLI that reads a token from the environment or stdin. Every `http(s)` URL written
-in the command is checked the same way as `use_credential`; a URL on any other host gets a warning,
-or is refused before the command runs under `enforce`. A command with no URL is not host-checked,
+in the command is checked the same way as `use_credential`; a URL on any other host is refused before the command runs, or
+gets a warning when `mcp_use` is `audit`. A command with no URL is not host-checked,
 because the destination is not in the command. Stdout and stderr are scrubbed of the raw secret, its
 reversed text, its 8-character prefix, and the common encodings (base64, urlsafe base64,
 URL-encoding, hex, and the basic-auth blob). Scrubbing is defence in depth, not a boundary. The
@@ -187,11 +187,11 @@ See [`export_key_to_env_file`](./reference/tools.md#export_key_to_env_file).
 ## MCP use policy
 
 **What it is.** Before a tool decrypts a secret, the server reads `mcp_use` and
-`entries.<name>.allow_tools` from `~/.psamvault/policy.json`. `audit` (the default when the key is
-absent) records the use and allows it, and does not ask. `enforce` refuses a tool that is not listed,
+`entries.<name>.allow_tools` from `~/.psamvault/policy.json`. With no mode set, only `use_credential`, `browser_login` and `verify_api_key`
+may use a secret without being listed. `audit` records the use and allows it, and does not ask. `enforce` refuses a tool that is not listed,
 and asks in chat only when that entry's `ask_each_time` is true and the use would otherwise be
 allowed. `off` records the use and does not consult the list. A refusal happens before the VEK is
-read and before the destination check. `get_version` reports the mode, and the planned-flip notice
+read and before the destination check. `get_version` reports the mode, and which tools that allows
 when the key is absent. Other tool results do not carry that notice.
 
 **When it applies.** On `use_credential`, `run_with_credential`, `browser_login`,

@@ -194,7 +194,7 @@ so you don't need to re-authenticate on rebuild.
 | `list_vault_sites` | ✅ | ✅ | No credential exposure |
 | `check_credential_exists` | ✅ | ✅ | Returns boolean + username hint |
 | `get_username_for_site` | ✅ | ✅ | Returns username only |
-| `use_credential` | ✅ | ✅ | For the entry's site or the key's service; response scrubbed. Other hosts get a warning, or are refused under `enforce` |
+| `use_credential` | ✅ | ✅ | For the entry's site or the key's service; response scrubbed. Other hosts are refused, or get a warning when `mcp_use` is `audit` |
 | `browser_login` | ⚠️ Requires GUI | ⚠️ Requires GUI | No display in headless sandbox |
 | `scan_and_protect` | ✅ | ✅ | Scans `.env` in sandbox filesystem |
 
@@ -212,7 +212,7 @@ you'd need to configure display forwarding or use a remote browser service.
 |---|---|
 | **VEK location** | Host OS keychain (never in sandbox) |
 | **Plaintext credential location** | MCP server memory only, milliseconds only |
-| **Agent sees credential value?** | Not as a tool result. `generate_and_store_password` returns a confirmation only. Responses and command output are scrubbed of the common encodings. That scrub is defence in depth; the host check is the boundary under `enforce` |
+| **Agent sees credential value?** | Not as a tool result. `generate_and_store_password` returns a confirmation only. Responses and command output are scrubbed of the common encodings. That scrub is defence in depth; the host check is the boundary |
 | **Backend stores plaintext?** | Never (zero-knowledge) |
 | **Network policy needed?** | Mode A: 1 egress rule host.openshell.internal :port |
 | **Additional attack surface** | None — same security model, just moved to host |

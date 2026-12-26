@@ -12,7 +12,7 @@ without ever **receiving** one. Two tools do it — `run_with_credential` for CL
 is needed.
 
 `use_credential` and `run_with_credential` are gated by `mcp_use` before decryption and before the
-host check on this page. `audit` (the default) records and allows. `enforce` requires the tool in
+host check on this page. With no mode set, only `use_credential`, `browser_login` and `verify_api_key` may use a secret without being listed. `audit` records and allows. `enforce` requires the tool in
 `allow_tools` and asks only when `ask_each_time` is true. `off` does not consult the list. A `STOP`
 result is the end of the call. See [MCP use policy](mcp-use.md). `get_username_for_site` is not gated.
 
@@ -66,7 +66,7 @@ that names the operation and says the list is a convenience.
 
 The tool description, verbatim:
 
-> Run a shell command with a credential injected as an environment variable or stdin pipe. Use this
+> Run a program with a credential injected as an environment variable or stdin pipe. Use this
 > for a CLI that reads a token from the environment or stdin (twine upload, docker login, npm publish,
 > git push, pip install), not for an HTTP API — that is use_credential.
 >
@@ -79,14 +79,13 @@ The tool description, verbatim:
 > Every http(s) URL written in the command is checked the same way as use_credential. A site
 > password may only be used when those URLs stay on that site. An API key may only be used when they
 > stay on its service hosts, or on hosts a human allowed for that entry in ~/.psamvault/policy.json
-> under entries["<entry>"].allow_hosts. Any other URL adds the same warning, or is refused before
-> the command runs under mcp_use enforce. Loopback and private URLs stay blocked. A command with no
+> under entries["<entry>"].allow_hosts. Any other URL is refused before the command runs, or
+> adds a warning when mcp_use is audit. Loopback and private URLs stay blocked. A command with no
 > URL is not host-checked, because the destination is not in the command.
 >
 > Run one program per call, without shell features: no pipe, &&, ;, redirect or $(...). Use workdir
-> instead of cd, and extra_env for variables. A glob such as dist/* is fine. A command that needs a
-> shell still runs in this release and adds a warning; 0.7.0 refuses it unless a human turns
-> allow_shell on.
+> instead of cd, and extra_env for variables. A glob such as dist/* is fine. A command that needs a shell is
+> refused unless a human turned allow_shell on.
 >
 > The child is always started with PSAMVAULT_AGENT=1. extra_env cannot override it, including with 0
 > or an empty value, and neither can naming that variable as env_var_name. The psamvault CLI reveal
@@ -138,9 +137,8 @@ working directory (default: the MCP server's own cwd).
 
 ### Commands that need a shell
 
-The command runs through `/bin/sh`, or `cmd.exe` on Windows. 0.7.0 starts the program directly instead,
-unless a human turns `allow_shell` on. Until then, a command that only works through a shell carries a
-`warning` that names what it uses and how to write it without:
+The program is started directly, not through `/bin/sh` or `cmd.exe`. A command that needs a shell is refused
+before the secret is decrypted, and the refusal names what it uses. Most can be written without one:
 
 | Instead of | Write |
 |---|---|
@@ -150,7 +148,14 @@ unless a human turns `allow_shell` on. Until then, a command that only works thr
 | `deploy --home $HOME` | `extra_env={"HOME_DIR": "..."}` and `$HOME_DIR`, or the path itself |
 
 `twine upload dist/*`, `~/project`, `NAME=value program` and `$NAME` for the injected variable or an
-`extra_env` key need no shell and carry no warning.
+`extra_env` key need no shell. The server fills them in the way `sh` does, and quotes keep them literal.
+With `$NAME`, the value stands in the program's arguments, where other processes of the same user can see
+it. Prefer a program that reads the variable itself.
+
+When an agent really needs a shell, a human runs `psamvault policy allow-shell on` (psamvault 0.8.2 or
+later). It covers every entry, and an agent can then chain commands around a secret. On Windows, a batch
+launcher such as `npm.cmd` is read by `cmd.exe`, so an argument with `& | < > ^ % " !` in it is refused
+there.
 
 ### What comes back
 
@@ -172,12 +177,12 @@ Three checks run before the subprocess starts:
   `curl http://169.254.169.254/$KEY` cannot be used to send the credential to an internal endpoint.
   Listing that address in `allow_hosts` does not override this.
 - **Destination check.** The same URLs belong on the entry's own site, the API key's service
-  hosts, or a host a human listed for that entry. Any other one adds a `warning` to the result, or
-  under `mcp_use` `enforce` stops the command. A command with no `http(s)` URL is not host-checked:
+  hosts, or a host a human listed for that entry. Any other one stops the command, or
+  adds a `warning` when `mcp_use` is `audit` or `off`. A command with no `http(s)` URL is not host-checked:
   `twine upload` and `git push` name no URL, so the tool cannot see where they connect. That is a
   limit of reading the command text, not a grant to send the secret anywhere. A host given to `curl`,
-  `wget`, HTTPie or netcat without `http(s)://`, as in `curl api.example/x`, is compared too and adds a
-  warning when it is not on the list.
+  `wget`, HTTPie or netcat without `http(s)://`, as in `curl api.example/x`, is compared in the same way. When
+  the command does not say which host it means, it is refused.
 - **Blocked-command guard.** As above — the secret-revealing psamvault spellings and `.psamvault`
   file reads are refused. The refusal names the operation and says the list is a convenience. The
   child still receives `PSAMVAULT_AGENT=1` when a command is allowed to run.
@@ -196,8 +201,8 @@ The tool description, verbatim:
 > that domain. An API key belongs on hosts its service already names — a bundled verify recipe
 > matched from the service, the service hint, or the key name, or a hostname written in those fields
 > — including that host's registrable domain and subdomains, or on hosts a human has listed for the
-> entry. Do not send a secret anywhere else. For any other host, mcp_use enforce refuses the call;
-> every other mode, including the default, makes it and adds a warning to the result. Tell the user
+> entry. Do not send a secret anywhere else. Any other host is refused, unless mcp_use is audit or off:
+> then the call is made and the result has a warning. Tell the user
 > what the warning says. A redirect never carries the secret to another site that is not listed. Loopback and private
 > addresses stay blocked, and allow_hosts cannot override that block. target_url must be an absolute
 > http or https URL.
@@ -205,7 +210,7 @@ The tool description, verbatim:
 > The credential value is not returned. Response bodies and headers are scrubbed of the secret in its
 > raw form, reversed text, 8-character prefix, and common encodings (base64 and urlsafe base64, with
 > and without padding, URL-encoding, hex, and the basic-auth user:pass blob). Scrubbing is defence in
-> depth. The host check is the boundary under `enforce`.
+> depth. The host check is the boundary.
 
 ```
 Agent: "Get my top 10 starred repos"
@@ -230,10 +235,9 @@ refused.
 
 These are the hosts each secret belongs on. What happens on any other host follows `mcp_use`:
 
-- **`enforce`** refuses the call before the secret is sent.
-- **Every other mode**, including the default, makes the request and adds a `warning` to the result.
-  It names the host and the command that allows it. 0.5.5 checked no host, so refusing by default
-  would stop agents that already work. 0.7.0 makes `enforce` the default.
+- **By default, and under `enforce`**, the call is refused before the secret is sent.
+- **Under `audit` and `off`**, the request is made and the result has a `warning` that names the host and
+  the command that allows it.
 
 Scrubbing the response is not a substitute for either.
 
@@ -257,7 +261,7 @@ Scrubbing the response is not a substitute for either.
   MCP parameter and no MCP tool that adds a host. See
   [Configuration](../reference/configuration.md#destination-allow-list).
 - **Redirects.** Each hop is checked before the secret is sent there. Under `enforce` a redirect to a
-  host that is not on the list is refused. In the other modes it is followed, without the secret when
+  host that is not on the list is refused. Under `audit` and `off` it is followed, without the secret when
   it leads to another site. A redirect to a loopback or private address is always refused. At most 5
   redirects are followed. `http` to an allowed public host is still accepted; only the host is bound.
 - **SSRF.** Loopback, private, link-local, and `.local` / `.internal` targets are still refused, and
@@ -318,10 +322,10 @@ Do not substitute a different site.
 
 ### The host was refused, or the result has a warning
 
-When the target is not this entry's site or the key's service, the result has a `warning` that names
-the host and the `psamvault policy allow-host` command. Under `mcp_use` `enforce`, `use_credential`
-returns `{"error": ...}` and `run_with_credential` returns `exit_code: -1` instead. Relay either
-one. Do not edit the policy file, do not invent an MCP argument for it, and do not point the same
+When the target is not this entry's site or the key's service, `use_credential` returns
+`{"error": ...}` and `run_with_credential` returns `exit_code: -1`. Both name the host and the
+`psamvault policy allow-host` command. Under `mcp_use` `audit` or `off` the call works and the result has
+a `warning` that says the same. Relay either one. Do not edit the policy file, do not invent an MCP argument for it, and do not point the same
 secret at another host to read it back. An API key with no known service host says so.
 
 ### Unknown injection mode

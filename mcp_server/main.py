@@ -52,7 +52,7 @@ from mcp_server.session import (
     user_facing_keyring_error,
 )
 
-from mcp_server import tools
+from mcp_server import access_commands, tools
 from mcp_server.mcp_gate import AskRequired
 from mcp_server.mcp_use import TOOLS as _GATED_TOOLS
 
@@ -88,16 +88,18 @@ _SERVER_INSTRUCTIONS = (
         "4. Tools that decrypt a secret (use_credential, run_with_credential, browser_login, "
         "export_key_to_mcp_config, export_key_to_env_file, verify_api_key) are gated by "
         "mcp_use in ~/.psamvault/policy.json before anything is decrypted. "
-        "audit (the default) records and allows, and does not ask. "
+        "With no mode set, only use_credential, browser_login and verify_api_key may use a secret without being listed. audit records and allows, and does not ask. "
         "enforce refuses a tool that is not listed, and asks only when ask_each_time is true. "
         "off records and does not consult the list. "
         "If the result starts with STOP, stop. Tell the human the command in the error. "
         "Do not edit policy.json, do not run psamvault, and do not try another tool to get the secret. "
-        "get_version reports the mode and, when mcp_use is absent, the notice that 0.7.0 will default to enforce. "
-        "A warning on any result means the user has something to decide, such as a call that 0.7.0 will refuse: "
+        "get_version reports the mode and, when mcp_use is absent, a notice that says which tools that allows. "
+        "A warning on any result means the user has something to decide, such as a host nobody has listed: "
         "tell them what it says and do not run the command yourself.\n\n"
 
-        "5. ALWAYS call search_vault_tools first to find the right tool for your task. "
+        "5. Only the user can change what a secret may be used for. " + access_commands.as_text() + "\n\n"
+
+        "6. ALWAYS call search_vault_tools first to find the right tool for your task. "
         "If you are unsure which sites are stored, call list_vault_sites(). "
         "If you are unsure whether a credential exists, call check_credential_exists(site_name) first.\n\n"
 
@@ -136,15 +138,16 @@ except importlib.metadata.PackageNotFoundError:
 # Appended to every tool that decrypts a secret. Discovery tools do not get this.
 _GATED_POLICY = (
     " MCP-use policy in ~/.psamvault/policy.json is checked before decryption and before the host check. "
-    "mcp_use audit (the default when the key is absent, and the fallback when the value is invalid or the file is missing, unreadable, not UTF-8, or not an object) "
-    "records the use and allows it, and never asks. "
+    "With no valid mode set, only use_credential, browser_login and verify_api_key may use a secret without being listed. "
+    "mcp_use audit records the use and allows it, and never asks. "
     "mcp_use enforce refuses this tool unless entries[\"<entry>\"].allow_tools lists it; "
     "a listed tool is asked in chat only when ask_each_time is true, and a missing or failed answer refuses the use. "
     "mcp_use off records the use and does not consult the list. "
     "A refusal starts with STOP and is returned before the OS keyring is read. "
     "After an allow, a locked or unreachable keyring returns the ✗ keyring message: unlock it and retry. "
     "That message is not a missing login. "
-    "A human grants the tool with `psamvault policy allow-tool <entry> <tool>`. "
+    "A human grants the tool with `psamvault policy allow-tool <entry> <tool>`; "
+    "search_vault_tools('allow') lists the commands for everything else. "
     "Do not edit policy.json, do not run psamvault, and do not retry a refusal."
 )
 _ENTRY_DESCRIPTION = (
@@ -156,7 +159,7 @@ _TOOL_REGISTRY: dict[str, str] = {
     "search_vault_tools": _ENTRY_DESCRIPTION,
     "get_version": (
         "Return the installed psamvault-mcp version and the mcp_use mode. "
-        "When the key is absent, mcp_use.notice says 0.7.0 will default to enforce. "
+        "When the key is absent, mcp_use.notice says which tools may use a secret. "
         "That notice is only on this result, not on other tool results."
     ),
 
@@ -197,13 +200,13 @@ _TOOL_REGISTRY: dict[str, str] = {
     "use_credential": (
         "Make an authenticated HTTP request with a stored credential, to that "
         "entry's own site or the API key's service hosts (or a host a human allowed "
-        "in ~/.psamvault/policy.json). Other hosts add a warning, or are refused under enforce. "
+        "in ~/.psamvault/policy.json). Other hosts are refused, or add a warning when mcp_use is audit. "
         "Params: site_name, target_url (absolute http or https URL), method, inject_as, "
         "fields (optional — pass field names to trim the response, e.g. [\"login\", \"id\"])."
         + _GATED_POLICY
     ),
     "run_with_credential": (
-        "Run a shell command with a credential injected as an env var or stdin. "
+        "Run a program with a credential injected as an env var or stdin. "
         "Use for twine upload, git push, docker login, npm publish, pip install, "
         "or any CLI that reads a token from the environment or stdin. "
         "http(s) URLs in the command are limited to the entry's site or the key's "
@@ -256,7 +259,7 @@ TOOL_DEFINITIONS = [
         description=(
             "[🛠 Entry & Orientation] Return the installed psamvault-mcp version and the mcp_use mode. "
             "No session or login required. "
-            "mcp_use is audit, enforce, or off. When the key is absent, notice says 0.7.0 will default to enforce. "
+            "mcp_use is audit, enforce, or off. When the key is absent, notice says which tools may use a secret. "
             "Show that notice from this result. It is not repeated on other tool results."
         ),
         input_schema={
@@ -278,7 +281,8 @@ TOOL_DEFINITIONS = [
             "  search_vault_tools('')          → all tools\n"
             "  search_vault_tools('login')     → browser_login\n"
             "  search_vault_tools('api')       → use_credential\n"
-            "  search_vault_tools('check')     → check_credential_exists"
+            "  search_vault_tools('check')     → check_credential_exists\n"
+            "  search_vault_tools('allow')     → the commands the user runs to allow or block something"
         ),
         input_schema={
             "type": "object",
@@ -508,8 +512,8 @@ TOOL_DEFINITIONS = [
             "An API key belongs on hosts its service already names — a bundled verify recipe matched from the service, the service hint, or the key name, or a hostname written in those fields — including that host's registrable domain and subdomains, "
             "or on hosts a human has listed for the entry. "
             "Do not send a secret anywhere else. "
-            "For any other host, mcp_use enforce refuses the call; every other mode, including the default, "
-            "makes it and adds a warning to the result. Tell the user what the warning says. "
+            "Any other host is refused, unless mcp_use is audit or off: "
+            "then the call is made and the result has a warning. Tell the user what the warning says. "
             "A redirect never carries the secret to another site that is not listed. "
             "Loopback and private addresses stay blocked, and allow_hosts cannot override that block. "
             "target_url must be an absolute http or https URL.\n\n"
@@ -520,7 +524,7 @@ TOOL_DEFINITIONS = [
             "The credential value is not returned. Response bodies and headers are scrubbed of the secret "
             "in its raw form, reversed text, 8-character prefix, and common encodings "
             "(base64 and urlsafe base64, with and without padding, URL-encoding, hex, and the basic-auth user:pass blob). "
-            "Scrubbing is defence in depth. The host check is the boundary under `enforce`.\n\n"
+            "Scrubbing is defence in depth. The host check is the boundary.\n\n"
             "Supported injection modes: bearer_token, api_key_header, basic_auth.\n\n"
             "TOKEN EFFICIENCY: Use the `fields` parameter to return only the response keys you need. "
             "Example: fields=['login','public_repos'] instead of the full GitHub user object (~40 fields). "
@@ -589,8 +593,8 @@ TOOL_DEFINITIONS = [
     Tool(
         name="run_with_credential",
         description=(
-            "[🔑 API Key Operations] Run a shell command with a credential injected as an "
-            "environment variable or stdin pipe. "
+            "[🔑 API Key Operations] Run a program with a "
+            "credential injected as an environment variable or stdin pipe. "
             "Use this for a CLI that reads a token from the environment or stdin "
             "(twine upload, docker login, npm publish, git push, pip install), "
             "not for an HTTP API — that is use_credential.\n\n"
@@ -604,12 +608,12 @@ TOOL_DEFINITIONS = [
             "A site password may only be used when those URLs stay on that site. "
             "An API key may only be used when they stay on its service hosts, or on hosts a human allowed "
             "for that entry in ~/.psamvault/policy.json under entries[\"<entry>\"].allow_hosts. "
-            "Any other URL adds the same warning, or is refused before the command runs under mcp_use enforce. Loopback and private URLs stay blocked. "
+            "Any other URL is refused before the command runs, or adds a warning when mcp_use is audit. Loopback and private URLs stay blocked. "
             "A command with no URL is not host-checked, because the destination is not in the command.\n\n"
             "Run one program per call, without shell features: no pipe, &&, ;, redirect or $(...). "
             "Use workdir instead of cd, and extra_env for variables. A glob such as dist/* is fine. "
-            "A command that needs a shell still runs in this release and adds a warning; 0.7.0 refuses it "
-            "unless a human turns allow_shell on.\n\n"
+            "A command that needs a shell is "
+            "refused unless a human turned allow_shell on.\n\n"
             "The child is always started with PSAMVAULT_AGENT=1. extra_env cannot override it, "
             "including with 0 or an empty value, and neither can naming that variable as env_var_name. "
             "The psamvault CLI reveal gate then refuses a reveal. "
@@ -648,7 +652,7 @@ TOOL_DEFINITIONS = [
                 "command": {
                     "type": "string",
                     "description": (
-                        "Shell command to run with the credential injected. "
+                        "Program and arguments to run with the credential injected. "
                         "Example: 'twine upload dist/*' or 'git push origin main'"
                     )
                 },
@@ -802,7 +806,8 @@ TOOL_DEFINITIONS = [
                     "type": "string",
                     "description": (
                         "Optional explicit path to the Hermes config.yaml. "
-                        "Defaults to $HERMES_HOME/config.yaml or the platform default."
+                        "Defaults to $HERMES_HOME/config.yaml or the platform default. "
+                        "Any other file is refused until a human lists it with `psamvault policy allow-path`."
                     )
                 },
                 "replace": {
@@ -824,7 +829,8 @@ TOOL_DEFINITIONS = [
                     "description": (
                         "Optional read-only provider endpoint to probe with the key (whoami). "
                         "Overrides the bundled recipe for providers that have one; required for "
-                        "HTTP providers without a recipe unless skip_verify=true."
+                        "HTTP providers without a recipe unless skip_verify=true. "
+                        "It must be on a host the key may be sent to."
                     )
                 },
                 "skip_verify": {
@@ -878,7 +884,8 @@ TOOL_DEFINITIONS = [
                 "env_path": {
                     "type": "string",
                     "description": (
-                        "Optional explicit path to the .env file. Overrides the per-agent default."
+                        "Optional explicit path to the .env file. Overrides the per-agent default. "
+                        "Any other file is refused until a human lists it with `psamvault policy allow-path`."
                     )
                 },
                 "dry_run": {
@@ -893,7 +900,7 @@ TOOL_DEFINITIONS = [
                     "description": (
                         "Optional read-only provider endpoint to probe with the key (whoami). "
                         "Overrides the bundled recipe; required for providers without one unless "
-                        "skip_verify=true."
+                        "skip_verify=true. It must be on a host the key may be sent to."
                     )
                 },
                 "skip_verify": {
@@ -933,7 +940,7 @@ TOOL_DEFINITIONS = [
                     "description": (
                         "Optional read-only provider endpoint to probe with the key "
                         "(whoami). Overrides the bundled recipe; required for providers "
-                        "without a recipe."
+                        "without a recipe. It must be on a host the key may be sent to."
                     )
                 },
             },
@@ -1009,6 +1016,9 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
                 if query in k or query in v.lower()
             }
             result = matches if matches else _TOOL_REGISTRY
+            if access_commands.matches(query):
+                # First, so it is read before the tools: none of them changes access.
+                result = {"(not a tool) changing access": access_commands.as_text(), **result}
         else:
             result = _TOOL_REGISTRY
         return [TextContent(type="text", text=json.dumps(result, indent=2))]
@@ -1365,6 +1375,11 @@ SUBCOMMANDS = ("compat", "selfcheck", "doctor")
 def _run_subcommand(name: str, argv: list[str]) -> int:
     """Run a maintenance subcommand. Imports lazily so the stdio server path stays lean."""
     import sys as _sys
+
+    # On Windows, captured output uses the locale's encoding, which has no "↔" or "✗".
+    for stream in (_sys.stdout, _sys.stderr):
+        if hasattr(stream, "reconfigure") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")
 
     try:
         if name == "compat":
