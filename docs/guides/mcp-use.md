@@ -49,6 +49,24 @@ answer; no answer, cancel, decline, or anything other than yes is a refusal (`as
 `ask-declined`) and the audit row records `ask: true`. A client that cannot show a form gets
 `ask-unanswered` with `ask: false`.
 
+### A mode for one entry
+
+`entries.<name>.mcp_use` in `policy.json` replaces the mode for that entry, so the vault can stay on
+`audit` while a few keys refuse what nobody listed. A human sets it for 1 to 3 entries at a time
+(psamvault 0.8.3 or later):
+
+```
+psamvault policy entry-mcp-use enforce ledger-key pypi
+psamvault policy entry-mcp-use inherit ledger-key
+```
+
+It covers tools, `ask_each_time`, hosts and export files. `enforce` on an entry allows only its own list,
+without the three tools an unset mode allows. An unknown value counts as `enforce`, with a warning.
+
+The entry's own name wins over a policy key that is only its leaf. When a tool is called with a bare
+`KEY`, a mode on `project/.env/KEY` counts only if it is `enforce`: leaving the project out does not get
+around it, and does not loosen anything. To use a key whose own mode is looser, pass its full name.
+
 ## What else is refused, and how to allow it
 
 | The call | What a human runs to allow it | With `mcp_use` `audit` or `off` |

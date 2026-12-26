@@ -52,6 +52,9 @@ The destination check still runs after an allow, because it needs the decrypted 
 | `enforce` | Unlisted is refused, reason `not-listed`, with no ask. Listed is allowed, reason `listed`, and the server asks in chat only when `ask_each_time` is JSON `true`. |
 | `off` | Allowed. Reason `mcp-use-off`. The tool list is not consulted. Never asks. |
 
+An entry can have its own mode, which replaces this one for that entry:
+[A mode for one entry](../guides/mcp-use.md#a-mode-for-one-entry).
+
 Gated tools: `use_credential`, `run_with_credential`, `browser_login`, `export_key_to_mcp_config`,
 `export_key_to_env_file`, `verify_api_key`.
 
@@ -112,13 +115,14 @@ Plus `mcp_use`:
 
 | Field | Meaning |
 |---|---|
-| `mode` | `audit`, `enforce`, or `off`. Absent or invalid is `audit`. |
+| `mode` | `audit`, `enforce`, or `off`. Absent or invalid is `enforce`. |
 | `notice` | Which tools an unset `mcp_use` allows. `null` when the mode is explicit. |
+| `entries` | Entries with their own mode, by name. Only present when there are any. |
 | `warnings` | Loader warnings (unknown mode, bad `allow_tools`, a file that is not an object). Empty when there are none. |
 
 If the contract cannot be read, `compatibility` degrades to `{"error": "<type>: <message>"}` — a
 broken contract never breaks `get_version`. A policy file that cannot be read does not break it
-either: `mcp_use.mode` stays `audit` and `notice` is the absent-key sentence.
+either: `mcp_use.mode` is `enforce` and `notice` is the absent-key sentence.
 
 **When to use it.** Anytime, with or without a vault session. First call after wiring a host; also how
 an agent self-checks the server/skill pairing without extra tooling.

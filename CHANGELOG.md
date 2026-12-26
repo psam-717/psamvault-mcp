@@ -65,6 +65,10 @@ has the details.
 - feat(cmd)!: `run_with_credential` starts the program directly instead of through `/bin/sh` or `cmd.exe`. It expands globs, a leading `~`, `NAME=value` prefixes, and `$NAME` for the injected variable and the `extra_env` keys itself, so `twine upload dist/*` and `curl -H "Authorization: Bearer $GITHUB_TOKEN" ...` keep working. A pipe, `&&`, `;`, a redirect, `$(...)`, `sh -c` or a variable the call does not set is refused before the secret is decrypted, with advice on how to write it, unless a human turned `allow_shell` on.
 - feat(export)!: `env_path` and `config_path` must name the agent host's own file or one listed in `export_paths`. The check comes before the key is decrypted.
 
+### Added
+
+- feat(policy): an entry can have its own mode, `entries.<name>.mcp_use`, which replaces `mcp_use` for that entry. It covers tools, `ask_each_time`, hosts and export files, so the vault can stay on `audit` while a few keys refuse what nobody listed. A human sets it for 1 to 3 entries with `psamvault policy entry-mcp-use` (psamvault 0.8.3 or later). `get_version` lists the entries that have one.
+
 ### Fixed
 
 - fix(cmd): a value that `$NAME` fills in is always one argument. Through a shell, an unquoted value with a space or a `*` was split or expanded.
