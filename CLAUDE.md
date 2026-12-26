@@ -2,6 +2,9 @@
 
 You have access to the **psamvault MCP server** which provides tools for managing credentials securely. These tools let you use stored credentials without ever seeing their plaintext values.
 
+**Working on this repository itself** (a release, an issue, a pull request)? Follow
+[AGENT_WORKFLOW.md](AGENT_WORKFLOW.md). The rest of this file is about using the tools.
+
 ## Installing / repairing the MCP connection
 
 If tools are missing or the host cannot start the server, follow

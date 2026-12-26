@@ -115,7 +115,7 @@ keyring does not change a `STOP` result and the keyring is not probed on that pa
 
 Which variables matter was checked against the libraries this package installs (keyring 25's Secret
 Service backend → secretstorage → jeepney 0.9) and against the stdio clients that strip the
-environment (the Python MCP SDK 1.30 `get_default_environment`, and the same allow-list in the
+environment (the Python MCP SDK 2.x `get_default_environment`, and the same allow-list in the
 TypeScript SDK):
 
 | Platform | Backend | Variables the backend reads | SDK default environment |
@@ -271,7 +271,7 @@ Tools that decrypt a secret are gated: `use_credential`, `run_with_credential`, 
 
 The check runs at the start of the gated tool, before `get_vek()` and before the destination check. The destination check still needs the decrypted service identity, so it stays after an allow. A refusal never reads the VEK and never sends the secret.
 
-Under `enforce` with `ask_each_time` true, the server asks with MCP elicitation (`session.elicit_form` in the installed MCP SDK, a boolean `allow` field, message `Allow <tool> to use <entry>?`). Yes keeps the allow. No is deny, reason `ask-declined`. No elicitation capability, a URL-only capability, an error, a timeout (300 seconds), or cancel is deny, reason `ask-unanswered`. `"audit"` and `"off"` do not ask, even when the flag is true. A denial is not asked back into an allow.
+Under `enforce` with `ask_each_time` true, the server asks with MCP elicitation (`session.elicit_form` in the installed MCP SDK, a boolean `allow` field, message `Allow <tool> to use <entry>?`). Yes keeps the allow. No is deny, reason `ask-declined`. No elicitation capability, a URL-only capability, an error, a timeout (300 seconds), or cancel is deny, reason `ask-unanswered`. `"audit"` and `"off"` do not ask, even when the flag is true. A denial is not asked back into an allow. Elicitation works on every supported protocol: up to `2025-11-25` the server sends a server-initiated form request; on `2026-07-28` it returns an `input_required` result and the client retries with the answer. Either way an answer other than yes is a refusal, and the audit `ask` bit is true once a prompt was requested (a client with no form capability gets `ask-unanswered` with `ask` false).
 
 A refusal starts with `STOP` and tells the human the command. For an unlisted tool that command is `psamvault policy allow-tool <entry> <tool>`. The agent does not run it, does not edit `policy.json`, and does not switch tools to obtain the secret. A declined or unanswered ask does not offer another command that would let the same call through.
 

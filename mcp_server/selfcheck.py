@@ -132,7 +132,7 @@ def _pipx_env_value() -> str | None:
     try:
         proc = subprocess.run(
             ["pipx", "environment", "--value", "PIPX_LOCAL_VENVS"],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
         )
     except Exception:
         return None
@@ -220,18 +220,26 @@ def _installed_version_of(python: str) -> str | None:
 def _run_child(argv: list[str], cwd: str, timeout: float):
     """subprocess.run seam (tests monkeypatch this)."""
     return subprocess.run(
-        argv, cwd=cwd, env=_child_env(), capture_output=True, text=True, timeout=timeout,
+        argv, cwd=cwd, env=_child_env(), capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=timeout,
     )
 
 
 def _spawn_child(argv: list[str], cwd: str):
-    """subprocess.Popen seam (tests monkeypatch this)."""
+    """subprocess.Popen seam (tests monkeypatch this).
+
+    The server speaks UTF-8 JSON-RPC, and its instructions contain emoji/em dashes. Leave the
+    encoding unset and Windows decodes the pipes as cp1252, the reader thread dies on the first
+    frame, and selfcheck reports a false initialize timeout.
+    """
     return subprocess.Popen(
         argv,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         bufsize=1,
         cwd=cwd,
         env=_child_env(),
@@ -270,7 +278,7 @@ def probe_installed(python: str, timeout: float | None = None) -> tuple[str | No
     return str(version), None
 
 
-def _read_lines(stream, sink) -> None:
+def _read_lines(stream, sink, errors: list[str] | None = None) -> None:
     """Reader thread body: turn newline-delimited JSON-RPC frames into queue items."""
     try:
         for line in stream:  # type: ignore[union-attr]
@@ -281,18 +289,22 @@ def _read_lines(stream, sink) -> None:
                 sink.put(json.loads(line))
             except json.JSONDecodeError:
                 continue
-    except Exception:  # pragma: no cover - stream closed under us when the child is killed
+    except Exception as exc:  # closed stream under us when killed, or a real decode error
+        if errors is not None:
+            errors.append(f"{type(exc).__name__}: {exc}")
         return
 
 
-def _read_stderr(stream, sink: list[str]) -> None:
+def _read_stderr(stream, sink: list[str], errors: list[str] | None = None) -> None:
     """Reader thread body for stderr: keep the last few lines so failures can explain themselves."""
     try:
         for line in stream:
             line = line.strip()
             if line:
                 sink.append(line)
-    except Exception:  # pragma: no cover - stream closed under us when the child is killed
+    except Exception as exc:  # closed stream under us when killed, or a real decode error
+        if errors is not None:
+            errors.append(f"{type(exc).__name__}: {exc}")
         return
 
 
@@ -320,9 +332,10 @@ def probe_served(python: str, timeout: float | None = None) -> dict:
 
     frames: queue.Queue = queue.Queue()
     stderr_lines: list[str] = []
-    threading.Thread(target=_read_lines, args=(proc.stdout, frames), daemon=True).start()
-    threading.Thread(target=_read_stderr, args=(proc.stderr, stderr_lines), daemon=True).start()
     io_error: list[str] = []
+    read_error: list[str] = []
+    threading.Thread(target=_read_lines, args=(proc.stdout, frames, read_error), daemon=True).start()
+    threading.Thread(target=_read_stderr, args=(proc.stderr, stderr_lines, read_error), daemon=True).start()
 
     def send(message: dict) -> None:
         try:
@@ -339,6 +352,8 @@ def probe_served(python: str, timeout: float | None = None) -> dict:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return None
+            if read_error and frames.empty():
+                return None
             try:
                 frame = frames.get(timeout=min(POLL_S, remaining))
             except queue.Empty:
@@ -353,6 +368,11 @@ def probe_served(python: str, timeout: float | None = None) -> dict:
         except Exception:  # pragma: no cover - defensive
             pass
         tail = " | ".join(line.strip() for line in stderr_lines[-4:] if line.strip())
+        if read_error:
+            return (
+                f"the server output could not be read while waiting for {what}: {read_error[0]}"
+                + (f" (server stderr: {tail})" if tail else "")
+            )
         if io_error:
             return f"the server closed its input while waiting for {what}: {io_error[0]}"
         if code is not None:

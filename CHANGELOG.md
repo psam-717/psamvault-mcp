@@ -23,6 +23,8 @@ Nothing new is refused. This release tells you what 0.7.0 will refuse, so you ca
   `psamvault policy allow-shell on`.
 - **`allow-path` and `allow-shell` need psamvault 0.8.2 or later.** `allow-tool` and `allow-host` work
   from 0.8.0.
+- **The server now uses version 2 of the MCP SDK.** Clients on the older protocol connect as before. If you
+  told a client to use the older protocol because it could not connect to psamvault, you can undo that.
 
 ### Added
 
@@ -36,8 +38,13 @@ Nothing new is refused. This release tells you what 0.7.0 will refuse, so you ca
 
 ### Changed
 
+- feat(sdk): the server runs on MCP Python SDK 2 (`mcp>=2.4.1,<3`) and also speaks protocol `2026-07-28`, whose `server/discover` probe failed before. On that protocol an `ask_each_time` question is returned as `input_required`, and the client repeats the call with the answer. Anything but a yes is still a refusal. Tool arguments are checked against each tool's schema before the call, as before. `jsonschema` is now a direct dependency.
 - fix(cmd): a URL in a `run_with_credential` command is checked whatever the case of its scheme. `HTTP://` was skipped.
 - The notice for a missing `mcp_use` names 0.7.0 and the three tools that stay allowed. A warning about an unknown host names 0.7.0 as well.
+
+### Fixed
+
+- fix(selfcheck): `psamvault-mcp selfcheck` reads the server's output as UTF-8. On Windows it was decoded as cp1252, which failed on the first message and was reported as a timeout.
 
 ### Tests
 
