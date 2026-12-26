@@ -1,6 +1,6 @@
 # psamvault-mcp
 
-**v0.5.5** — MCP server for [psamvault](https://pypi.org/project/psamvault/).
+**v0.5.6** — MCP server for [psamvault](https://pypi.org/project/psamvault/).
 
 Lets AI agents use your stored credentials without ever seeing their plaintext values. Also integrates with [pv-dotenv](https://pypi.org/project/pv-dotenv/) for runtime credential resolution in your `.env` files.
 
@@ -44,6 +44,13 @@ Tools are grouped into three categories. Always start in **Entry & Orientation**
 | **`export_key_to_mcp_config`** | Exports a vault API key directly into a client MCP config file (Hermes — the only host whose config shape is verified) — auto-verifies HTTP keys before writing |
 | **`export_key_to_env_file`** | Exports a vault API key into an agent's `.env` as an environment variable (default `HERMES_HOME/.env`) — updates in place, backs up, auto-verifies |
 | **`verify_api_key`** | Verifies a stored API key is valid against its provider's API — returns status, provider, and verification result |
+
+> **Changed in v0.5.6:** a call that sends a secret to a host psamvault cannot tie to it still works, and
+> the result now has a `warning`. GitHub, OpenRouter, Render and Tavily keys are known. For any other
+> key, a human allows the host once: `psamvault policy allow-host <entry> <host>` (psamvault 0.8.0 or
+> later). A later release will refuse the hosts nobody allowed. See the [changelog](CHANGELOG.md).
+>
+> **New in v0.5.6:** `generate_and_store_password` — store a new site password without ever seeing it.
 
 > **New in v0.4.6:** `export_key_to_mcp_config`, `verify_api_key`, and the auto-verifying export gate (verified-before-write for HTTP keys).
 
