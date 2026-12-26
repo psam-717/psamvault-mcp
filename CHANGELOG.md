@@ -86,6 +86,7 @@ Nothing new is refused. This release tells you what 0.7.0 will refuse, so you ca
 ### Fixed
 
 - fix(selfcheck): `psamvault-mcp selfcheck` reads the server's output as UTF-8. On Windows it was decoded as cp1252, which failed on the first message and was reported as a timeout.
+- fix(list_api_keys): `notes` shows the note again. It is now read from the encrypted entry on this machine, because the server no longer keeps a readable copy, so every note came back as `null`. A key pasted into its own note is replaced with `[REDACTED]`. The list is also no longer cut off after 50 keys. Fixes #83.
 
 ### Tests
 

@@ -47,6 +47,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 import httpx
+from cryptography.exceptions import InvalidTag
 
 from mcp_server import api_client, command_line, config_targets, destinations, egress, limits
 from mcp_server import policy as mcp_policy
@@ -411,8 +412,29 @@ async def list_vault_sites() -> dict:
         return {"error": str(e)}
 
 
+_UNREADABLE_NOTE = "(could not decrypt)"
+
+
+def _api_key_note(vek: bytes, row: dict) -> str | None:
+    """The note inside one API key entry, without the key if somebody pasted it there.
+
+    The server's own ``notes`` field is ignored: it is no longer filled, so that notes stay encrypted.
+    """
+    try:
+        entry = decrypt_api_key(vek, row["encrypted_blob"], row["iv"])
+    except (InvalidTag, KeyError, ValueError):
+        return _UNREADABLE_NOTE
+    note, key = entry.get("notes"), entry.get("api_key")
+    # Cutting a very short value out of a sentence would point at it instead of hiding it.
+    if note and key and len(key) >= 8:
+        note = note.replace(key, "[REDACTED]")
+    return note or None
+
+
 async def list_api_keys(project_name: str | None = None) -> dict:
-    """List all stored API keys — names and service hints only, never key values.
+    """List all stored API keys — names, service hints and notes, never key values.
+
+    Each entry is decrypted on this machine to read its note, and the key is dropped.
 
     When project_name is provided, only keys belonging to that project
     (stored as ``project_name/.env/KEY_NAME``) are returned.
@@ -427,7 +449,8 @@ async def list_api_keys(project_name: str | None = None) -> dict:
         return {"error": "Not logged in. Run 'psamvault login' in your terminal first"}
     try:
         access_token = get_access_token()
-        entries = await api_client.list_api_key_entries(access_token)
+        entries = await api_client.export_api_key_entries(access_token)
+        vek = get_vek()
 
         # Build the response items
         items = []
@@ -445,7 +468,7 @@ async def list_api_keys(project_name: str | None = None) -> dict:
             items.append({
                 "name": name,
                 "service_hint": e.get("service_hint"),
-                "notes": e.get("notes"),
+                "notes": _api_key_note(vek, e),
                 "created_at": e.get("created_at"),
                 "project": parts[0] if is_project_key else None,
                 "key_name": parts[1] if is_project_key else name,
