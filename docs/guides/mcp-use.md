@@ -107,6 +107,33 @@ psamvault policy ask-each-time ledger-key on
 psamvault policy mcp-use enforce
 ```
 
+### Every command, by what you want
+
+Ask your agent to allow or block something, and it should answer with one of these, filled in and ready to
+paste. It cannot run them for you. The server gives it this list in its instructions, and
+`search_vault_tools("allow")` returns it.
+
+| To | Run |
+|---|---|
+| Let one tool use an entry | `psamvault policy allow-tool <entry> <tool>` |
+| Take a tool off an entry's list | `psamvault policy remove-tool <entry> <tool>` |
+| Ask in chat before each use (needs enforce) | `psamvault policy ask-each-time <entry> on\|off` |
+| Let an entry's secret go to a host | `psamvault policy allow-host <entry> <host>` |
+| Take a host off an entry's list | `psamvault policy remove-host <entry> <host>` |
+| Let the export tools write a file | `psamvault policy allow-path <file>` |
+| Take a file off that list | `psamvault policy remove-path <file>` |
+| Let commands use pipes, && and redirects, for every entry | `psamvault policy allow-shell on\|off` |
+| Block unlisted tools for 1 to 3 entries | `psamvault policy mode enforce <entry>...` |
+| Let an entry follow the whole vault's mode again | `psamvault policy mode inherit <entry>...` |
+| Block unlisted tools for the whole vault | `psamvault policy mcp-use enforce` |
+| Allow every tool and record each use | `psamvault policy mcp-use audit` |
+| See the lists and the mode | `psamvault policy tools` |
+| See the hosts, or the files | `psamvault policy hosts`, `psamvault policy paths` |
+
+To block a tool for one entry, run `psamvault policy mode enforce <entry>`, and `remove-tool` as well if the
+tool is on that entry's list. `remove-tool` on its own blocks nothing in `audit` mode. `enforce` blocks every
+tool that is not listed, so list the ones the entry should keep.
+
 `psamvault policy mcp-use` with no mode prints the current mode, or what an unset one means. Granting a tool does not change `mcp_use`. `allow_hosts` answers a
 different question: where a secret may be sent, after this check has allowed the tool to use it. The
 mode decides what a host outside that list does. It is refused, unless the mode is `audit` or `off`: those let the call

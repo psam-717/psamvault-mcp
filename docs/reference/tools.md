@@ -30,6 +30,8 @@ Do not hard-code this page into a prompt — ask the server:
 - **`search_vault_tools(query)`** — call this **first** when you are unsure which tool to use. Pass a
   keyword (`'login'`, `'api'`, `'check'`) or an empty string for all tools. It returns tool names with
   one-line descriptions.
+  A search such as `'allow'`, `'block'` or `'policy'` also returns the commands the user runs to change
+  access, under a key that says it is not a tool.
 - **`get_version()`** — returns the installed version and the compatibility block (paired skill
   version, newest release, whether the tool surface matches, expected tool count). It needs no
   session or login, so it is also the first call when confirming a host is connected.

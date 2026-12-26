@@ -33,6 +33,32 @@ try another tool to get the secret. `get_version` reports the mode. Discovery to
 not gated. `generate_and_store_password` is not gated and writes one audit row; the password
 is not on the row and is not in the tool result.
 
+### When the user asks to allow, block or restrict something
+Only a human can change the policy. Reply with the exact command, one per line,
+with the real names filled in. Do not run it, and do not edit `policy.json`.
+
+| To | The user runs |
+|---|---|
+| Let one tool use an entry | `psamvault policy allow-tool <entry> <tool>` |
+| Take a tool off an entry's list | `psamvault policy remove-tool <entry> <tool>` |
+| Ask in chat before each use (needs enforce) | `psamvault policy ask-each-time <entry> on\|off` |
+| Let an entry's secret go to a host | `psamvault policy allow-host <entry> <host>` |
+| Take a host off an entry's list | `psamvault policy remove-host <entry> <host>` |
+| Let the export tools write a file | `psamvault policy allow-path <file>` |
+| Take a file off that list | `psamvault policy remove-path <file>` |
+| Let commands use pipes, && and redirects, for every entry | `psamvault policy allow-shell on\|off` |
+| Block unlisted tools for 1 to 3 entries | `psamvault policy mode enforce <entry>...` |
+| Let an entry follow the whole vault's mode again | `psamvault policy mode inherit <entry>...` |
+| Block unlisted tools for the whole vault | `psamvault policy mcp-use enforce` |
+| Allow every tool and record each use | `psamvault policy mcp-use audit` |
+| See the lists and the mode | `psamvault policy tools` |
+| See the hosts, or the files | `psamvault policy hosts`, `psamvault policy paths` |
+
+To block a tool for one entry, give `psamvault policy mode enforce <entry>`, and
+`remove-tool` as well if the tool is on that entry's list. `remove-tool` on its
+own blocks nothing in `audit` mode. `enforce` blocks every tool that is not
+listed, so also give an `allow-tool` command for each tool the entry should keep.
+
 ### Rule 3: use_credential for API requests
 Use `use_credential` for an authenticated HTTP request to that entry's own site
 or the API key's service. It looks up API key entries first, then falls back to
