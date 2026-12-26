@@ -16,6 +16,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 from conftest import TEST_ACCESS_TOKEN, TEST_CREDS, TEST_SITE, TEST_VEK
 
 from mcp_server import api_client, tools
+from mcp_server.crypto import encrypt_api_key
 
 
 def _echo(var: str) -> str:
@@ -89,16 +90,22 @@ class TestListVaultSites:
 
 # ── list_api_keys ──────────────────────────────────────────────────────────
 
+def _key_row(name: str, service: str, *, api_key: str = "sk-test-value", notes: str = "", **fields) -> dict:
+    """One row of ``GET /apikeys/export/all``."""
+    blob, iv = encrypt_api_key(TEST_VEK, service, api_key, notes)
+    return {"name": name, "service_hint": service, "encrypted_blob": blob, "iv": iv, **fields}
+
+
 class TestListApiKeys:
     @pytest.mark.asyncio
     async def test_returns_api_keys(self, mock_tool_deps, httpx_mock: HTTPXMock):
         httpx_mock.add_response(
             method="GET",
-            url=f"{api_client.BASE_URL}/apikeys",
-            json={"entries": [
-                {"name": "github-api", "service_hint": "GitHub API", "created_at": "2026-06-17T05:36:25Z"},
-                {"name": "twitter-bot/.env/GROK_API_KEY", "service_hint": "xAI", "created_at": "2026-06-17T06:00:00Z"},
-            ]},
+            url=f"{api_client.BASE_URL}/apikeys/export/all",
+            json=[
+                _key_row("github-api", "GitHub API", created_at="2026-06-17T05:36:25Z"),
+                _key_row("twitter-bot/.env/GROK_API_KEY", "xAI", created_at="2026-06-17T06:00:00Z"),
+            ],
         )
         result = await tools.list_api_keys()
         assert result["total"] == 2
@@ -121,10 +128,10 @@ class TestListApiKeys:
         """Even if the API mistakenly includes key values, list_api_keys strips them."""
         httpx_mock.add_response(
             method="GET",
-            url=f"{api_client.BASE_URL}/apikeys",
-            json={"entries": [
-                {"name": "my-key", "service_hint": "Test", "api_key": "sk-abc123"},
-            ]},
+            url=f"{api_client.BASE_URL}/apikeys/export/all",
+            json=[
+                {**_key_row("my-key", "Test"), "api_key": "sk-abc123"},
+            ],
         )
         result = await tools.list_api_keys()
         for entry in result["api_keys"]:
@@ -141,8 +148,8 @@ class TestListApiKeys:
     async def test_empty_list(self, mock_tool_deps, httpx_mock: HTTPXMock):
         httpx_mock.add_response(
             method="GET",
-            url=f"{api_client.BASE_URL}/apikeys",
-            json={"entries": []},
+            url=f"{api_client.BASE_URL}/apikeys/export/all",
+            json=[],
         )
         result = await tools.list_api_keys()
         assert result == {
@@ -156,13 +163,13 @@ class TestListApiKeys:
     async def test_filter_by_project_name(self, mock_tool_deps, httpx_mock: HTTPXMock):
         httpx_mock.add_response(
             method="GET",
-            url=f"{api_client.BASE_URL}/apikeys",
-            json={"entries": [
-                {"name": "github-api", "service_hint": "GitHub API", "created_at": "2026-06-17T05:36:25Z"},
-                {"name": "twitter-bot/.env/GROK_API_KEY", "service_hint": "xAI", "created_at": "2026-06-17T06:00:00Z"},
-                {"name": "twitter-bot/.env/TWITTER_TOKEN", "service_hint": "Twitter", "created_at": "2026-06-17T07:00:00Z"},
-                {"name": "my-api/.env/OPENAI_KEY", "service_hint": "OpenAI", "created_at": "2026-06-17T08:00:00Z"},
-            ]},
+            url=f"{api_client.BASE_URL}/apikeys/export/all",
+            json=[
+                _key_row("github-api", "GitHub API", created_at="2026-06-17T05:36:25Z"),
+                _key_row("twitter-bot/.env/GROK_API_KEY", "xAI", created_at="2026-06-17T06:00:00Z"),
+                _key_row("twitter-bot/.env/TWITTER_TOKEN", "Twitter", created_at="2026-06-17T07:00:00Z"),
+                _key_row("my-api/.env/OPENAI_KEY", "OpenAI", created_at="2026-06-17T08:00:00Z"),
+            ],
         )
         result = await tools.list_api_keys(project_name="twitter-bot")
         assert result["total"] == 2
@@ -174,16 +181,63 @@ class TestListApiKeys:
     async def test_filter_by_project_empty(self, mock_tool_deps, httpx_mock: HTTPXMock):
         httpx_mock.add_response(
             method="GET",
-            url=f"{api_client.BASE_URL}/apikeys",
-            json={"entries": [
-                {"name": "github-api", "service_hint": "GitHub API", "created_at": "2026-06-17T05:36:25Z"},
-            ]},
+            url=f"{api_client.BASE_URL}/apikeys/export/all",
+            json=[
+                _key_row("github-api", "GitHub API", created_at="2026-06-17T05:36:25Z"),
+            ],
         )
         result = await tools.list_api_keys(project_name="nonexistent")
         assert result["total"] == 0
         assert result["api_keys"] == []
         assert result["projects"] == {}
         assert result["standalone"] == []
+
+    @pytest.mark.asyncio
+    async def test_notes_come_from_the_encrypted_entry(self, mock_tool_deps, httpx_mock: HTTPXMock):
+        """The server's readable copy is empty, or an old text that was never cleared."""
+        httpx_mock.add_response(
+            method="GET",
+            url=f"{api_client.BASE_URL}/apikeys/export/all",
+            json=[
+                {**_key_row("pypi", "PyPI", notes="uploads only"), "notes": None},
+                {**_key_row("testpypi", "TestPyPI", notes="new text"), "notes": "old text"},
+            ],
+        )
+        result = await tools.list_api_keys()
+        assert [item["notes"] for item in result["api_keys"]] == ["uploads only", "new text"]
+
+    @pytest.mark.asyncio
+    async def test_a_key_pasted_into_its_own_note_is_not_shown(self, mock_tool_deps, httpx_mock: HTTPXMock):
+        httpx_mock.add_response(
+            method="GET",
+            url=f"{api_client.BASE_URL}/apikeys/export/all",
+            json=[
+                _key_row("pypi", "PyPI", api_key="pypi-secret-value", notes="was pypi-secret-value in May"),
+                _key_row("app/.env/WORKERS", "app", api_key="3", notes="Auto-captured at line 3"),
+            ],
+        )
+        result = await tools.list_api_keys()
+        assert "pypi-secret-value" not in json.dumps(result)
+        assert result["api_keys"][0]["notes"] == "was [REDACTED] in May"
+        assert result["api_keys"][1]["notes"] == "Auto-captured at line 3"
+
+    @pytest.mark.asyncio
+    async def test_an_entry_that_does_not_open_keeps_its_place(self, mock_tool_deps, httpx_mock: HTTPXMock):
+        httpx_mock.add_response(
+            method="GET",
+            url=f"{api_client.BASE_URL}/apikeys/export/all",
+            json=[
+                {**_key_row("broken", "Test"), "encrypted_blob": "00" * 40},
+                {**_key_row("not-hex", "Test"), "encrypted_blob": "zz"},
+                _key_row("fine", "Test", notes="ok"),
+            ],
+        )
+        result = await tools.list_api_keys()
+        assert [(item["name"], item["notes"]) for item in result["api_keys"]] == [
+            ("broken", "(could not decrypt)"),
+            ("not-hex", "(could not decrypt)"),
+            ("fine", "ok"),
+        ]
 
 
 # ── check_credential_exists ────────────────────────────────────────────────

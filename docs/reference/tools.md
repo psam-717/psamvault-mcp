@@ -374,6 +374,11 @@ for a specific project (stored via scan_and_protect as 'project/.env/KEY').
 `total`, `projects` (the keys grouped by project namespace), and `standalone` (keys with no project) —
 or `{"error": ...}`.
 
+`notes` is read from the encrypted entry, which is decrypted on this machine. It is `null` when the key
+has no note and `(could not decrypt)` when the entry does not open. If the key itself was pasted into its
+note, `[REDACTED]` is shown in its place. Anything else in a note is shown to the agent, so do not keep
+other secrets there.
+
 **When to use it.** When the user asks "what API keys do I have", and before `use_credential` or
 `run_with_credential` to find the exact key name to pass as `site_name`.
 
