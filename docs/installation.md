@@ -270,7 +270,7 @@ the host.
 | macOS | The login keychain. `HOME` is enough; `KEYCHAIN_PATH` is an optional override | `PYTHONPATH=""` |
 | Windows | Credential Manager. The SDK already passes `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `SYSTEMROOT` | `PYTHONPATH=""` |
 
-The official Python MCP SDK (1.30) and the TypeScript SDK both build that environment from a short
+The official Python MCP SDK (2.x) and the TypeScript SDK both build that environment from a short
 allow-list — POSIX: `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`; Windows adds the Credential
 Manager set above and, in the TypeScript SDK, `PROGRAMFILES` — then overlay your `env` block.
 `DBUS_SESSION_BUS_ADDRESS` is not on the list, which is why a working Secret Service used to raise

@@ -278,7 +278,7 @@ async def test_dispatch_forwards_every_declared_argument(mock_tool_deps, monkeyp
     declared = set()
     for tool in TOOL_DEFINITIONS:
         if tool.name == "generate_and_store_password":
-            declared = set(tool.inputSchema["properties"])
+            declared = set(tool.input_schema["properties"])
     assert declared == {
         "site_name", "username", "notes", "length", "upper", "lower", "digits", "symbols"
     }

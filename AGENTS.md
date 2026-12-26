@@ -4,6 +4,9 @@ You have the **psamvault MCP server** available. It provides credential manageme
 
 Prompt templates are available via the MCP Prompts capability (`list_prompts` / `get_prompt`) — load these at runtime for detailed step-by-step guidance on each workflow.
 
+**Working on this repository itself** (a release, an issue, a pull request)? Follow
+[AGENT_WORKFLOW.md](AGENT_WORKFLOW.md). The rest of this file is about using the tools.
+
 ## If the MCP server is NOT connected yet
 
 Do **not** improvise with `pip install` into system Python or bare `psamvault get`. Follow this playbook:

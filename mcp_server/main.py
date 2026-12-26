@@ -20,13 +20,28 @@ Token-efficiency changes (Anthropic Code Execution with MCP pattern):
 """
 
 import asyncio
+import contextvars
 import importlib.metadata
 import json
 import os
+import secrets
+import time
+from typing import Any
 
-from mcp.server import Server
+import jsonschema
+from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
-from mcp.types import Tool, TextContent
+from mcp.types import (
+    CallToolRequestParams,
+    CallToolResult,
+    ElicitRequest,
+    ElicitRequestFormParams,
+    InputRequiredResult,
+    ListToolsResult,
+    PaginatedRequestParams,
+    TextContent,
+    Tool,
+)
 
 from mcp_server.log import get_logger
 from mcp_server import session as vault_session
@@ -38,16 +53,15 @@ from mcp_server.session import (
 )
 
 from mcp_server import tools
+from mcp_server.mcp_gate import AskRequired
 from mcp_server.mcp_use import TOOLS as _GATED_TOOLS
 
 from mcp_server.version_check import SKIP_UPDATE_CHECK_ENV, check_for_update
 
 logger = get_logger()
 
-# Initialize MCP server
-server = Server(
-    "psamvault",
-    instructions=(
+# Server instructions. Passed to Server (with the handlers) after they are defined below.
+_SERVER_INSTRUCTIONS = (
         "You are connected to psamvault, a credential vault. "
         "These are the strict rules you MUST follow — they are security requirements, not suggestions:\n\n"
 
@@ -108,7 +122,6 @@ server = Server(
         "- export_key_to_mcp_config → export a vault key into an agent MCP config (never returns the key)\n"
         "- export_key_to_env_file    → export a vault key into an agent .env as an env var (never returns the key)\n"
         "- verify_api_key           → prove a stored vault key is valid (pass/fail + status)\n"
-    ),
 )
 
 # ── Version ────────────────────────────────────────────────────────────────────
@@ -246,7 +259,7 @@ TOOL_DEFINITIONS = [
             "mcp_use is audit, enforce, or off. When the key is absent, notice says which tools may use a secret. "
             "Show that notice from this result. It is not repeated on other tool results."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {},
             "required": []
@@ -267,7 +280,7 @@ TOOL_DEFINITIONS = [
             "  search_vault_tools('api')       → use_credential\n"
             "  search_vault_tools('check')     → check_credential_exists"
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "query": {
@@ -295,7 +308,7 @@ TOOL_DEFINITIONS = [
             "Returns site names and username hints only — never passwords. "
             "Call this before browser_login to discover what sites are available."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {},
             "required": []
@@ -308,7 +321,7 @@ TOOL_DEFINITIONS = [
             "Returns the username hint if available. Never returns the password. "
             "Use this before browser_login to avoid errors."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "site_name": {
@@ -326,7 +339,7 @@ TOOL_DEFINITIONS = [
             "Use this when you need the username "
             "for a form or request body but not the password."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "site_name": {
@@ -354,7 +367,7 @@ TOOL_DEFINITIONS = [
             "Only site_name is required. All other parameters are optional."
             + _GATED_POLICY
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "site_name": {
@@ -400,7 +413,7 @@ TOOL_DEFINITIONS = [
             "run `psamvault update` yourself to change an existing entry. "
             "Not gated by mcp_use (no stored secret is revealed). An audit row is still written."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "site_name": {
@@ -471,7 +484,7 @@ TOOL_DEFINITIONS = [
             "Optionally pass project_name to filter keys for a specific project "
             "(stored via scan_and_protect as 'project/.env/KEY')."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "project_name": {
@@ -514,7 +527,7 @@ TOOL_DEFINITIONS = [
             "Works on both dict responses and lists-of-dicts."
             + _GATED_POLICY
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "site_name": {
@@ -620,7 +633,7 @@ TOOL_DEFINITIONS = [
             "When inject_as='env', env_var_name is required."
             + _GATED_POLICY
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "site_name": {
@@ -697,7 +710,7 @@ TOOL_DEFINITIONS = [
             "with 'psamvault:<KEY_NAME>' placeholders. "
             "The captured secrets can then be used with use_credential."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "project_dir": {
@@ -731,7 +744,7 @@ TOOL_DEFINITIONS = [
             "ever entering chat."
             + _GATED_POLICY
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "key_name": {
@@ -844,7 +857,7 @@ TOOL_DEFINITIONS = [
             "skip_verify=true. Pass env_path to target a host without a verified default location."
             + _GATED_POLICY
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "key_name": {
@@ -911,7 +924,7 @@ TOOL_DEFINITIONS = [
             "need to prove a stored key still works."
             + _GATED_POLICY
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "key_name": {
@@ -933,8 +946,7 @@ TOOL_DEFINITIONS = [
 ]
 
 
-# Tool list handler
-@server.list_tools()
+# Tool list handler (kept as a plain function so tests and the SDK adapter can call it)
 async def handle_list_tools() -> list[Tool]:
     """Return all available psamvault tools to the MCP client"""
     return TOOL_DEFINITIONS
@@ -982,8 +994,7 @@ def _version_payload() -> dict:
     return payload
 
 
-# Tool call handler
-@server.call_tool()
+# Tool call handler (kept as a plain function so tests and the SDK adapter can call it)
 async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
     """
     Route tool calls to the appropriate handler function and return results.
@@ -1141,6 +1152,8 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
         else:
             result = {"error": f"Unknown tool: {name}"}
     
+    except AskRequired:
+        raise
     except Exception as e:
         logger.error("tool '%s' raised an unexpected error: %s", name, e)
         keyring_message = user_facing_keyring_error(e)
@@ -1149,6 +1162,148 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
         }
         
     return [TextContent(type="text", text=json.dumps(result, indent=2))]
+
+
+# ── MCP SDK v2 wiring ─────────────────────────────────────────────────────────
+# v2's lowlevel Server takes on_* handlers at construction and passes a
+# ServerRequestContext to each (there is no Server.request_context). Keep the
+# context in a ContextVar while a tool call runs so mcp_gate can reach the
+# per-request session for legacy elicitation.
+_CURRENT_REQUEST_CONTEXT: contextvars.ContextVar[ServerRequestContext[Any] | None] = (
+    contextvars.ContextVar("psamvault_request_context", default=None)
+)
+# On a 2026-07-28 connection an ask is returned as InputRequiredResult and the
+# client retries with input_responses + request_state. This carries the validated
+# answer to mcp_gate.elicit for the duration of that retry call.
+_MODERN_ASK_REPLY: contextvars.ContextVar[dict[str, Any] | None] = (
+    contextvars.ContextVar("psamvault_modern_ask_reply", default=None)
+)
+_PENDING_ASKS: dict[str, dict[str, Any]] = {}
+_PENDING_ASK_TTL_SECONDS = 3600.0
+_PENDING_ASK_LIMIT = 256
+
+
+def current_session() -> Any:
+    ctx = _CURRENT_REQUEST_CONTEXT.get()
+    return getattr(ctx, "session", None)
+
+
+def current_protocol_version() -> str | None:
+    ctx = _CURRENT_REQUEST_CONTEXT.get()
+    return getattr(ctx, "protocol_version", None)
+
+
+def current_modern_ask_reply() -> dict[str, Any] | None:
+    return _MODERN_ASK_REPLY.get()
+
+
+def _arguments_key(arguments: dict[str, Any]) -> str:
+    return json.dumps(arguments or {}, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _prune_pending_asks(now: float) -> None:
+    stale = [
+        token for token, pending in _PENDING_ASKS.items()
+        if now - pending["created"] > _PENDING_ASK_TTL_SECONDS
+    ]
+    for token in stale:
+        _PENDING_ASKS.pop(token, None)
+    while len(_PENDING_ASKS) >= _PENDING_ASK_LIMIT:
+        _PENDING_ASKS.pop(next(iter(_PENDING_ASKS)))
+
+
+def _validate_tool_arguments(name: str, arguments: dict[str, Any]) -> str | None:
+    """v1's @server.call_tool() validated inputSchema; v2's lowlevel Server does not."""
+    tool = next((item for item in TOOL_DEFINITIONS if item.name == name), None)
+    if tool is None:
+        return None
+    try:
+        jsonschema.validate(instance=arguments or {}, schema=tool.input_schema)
+    except jsonschema.ValidationError as exc:
+        return f"Input validation error: {exc.message}"
+    return None
+
+
+async def _sdk_list_tools(
+    ctx: ServerRequestContext[Any],
+    params: PaginatedRequestParams | None,
+) -> ListToolsResult:
+    return ListToolsResult(tools=await handle_list_tools())
+
+
+async def _sdk_call_tool(
+    ctx: ServerRequestContext[Any],
+    params: CallToolRequestParams,
+) -> CallToolResult | InputRequiredResult:
+    arguments = params.arguments or {}
+    validation_error = _validate_tool_arguments(params.name, arguments)
+    if validation_error is not None:
+        return CallToolResult(
+            content=[TextContent(type="text", text=validation_error)],
+            is_error=True,
+        )
+
+    reply: dict[str, Any] | None = None
+    if params.request_state is not None or params.input_responses is not None:
+        pending = _PENDING_ASKS.pop(params.request_state, None) if params.request_state else None
+        if (
+            pending is not None
+            and pending["name"] == params.name
+            and pending["arguments_key"] == _arguments_key(arguments)
+        ):
+            answer = None
+            if isinstance(params.input_responses, dict):
+                answer = params.input_responses.get("allow")
+            reply = {
+                "valid": True,
+                "tool": pending["tool"],
+                "entry": pending["entry"],
+                "answer": answer,
+            }
+        else:
+            reply = {"valid": False}
+
+    token = _CURRENT_REQUEST_CONTEXT.set(ctx)
+    reply_token = _MODERN_ASK_REPLY.set(reply)
+    try:
+        try:
+            blocks = await handle_call_tool(params.name, arguments)
+        except AskRequired as ask:
+            now = time.monotonic()
+            _prune_pending_asks(now)
+            request_token = secrets.token_urlsafe(24)
+            _PENDING_ASKS[request_token] = {
+                "name": params.name,
+                "arguments_key": _arguments_key(arguments),
+                "tool": ask.tool,
+                "entry": ask.entry,
+                "created": now,
+            }
+            return InputRequiredResult(
+                input_requests={
+                    "allow": ElicitRequest(
+                        params=ElicitRequestFormParams(
+                            message=ask.message,
+                            requested_schema=ask.schema,
+                        )
+                    )
+                },
+                request_state=request_token,
+            )
+        return CallToolResult(content=blocks)
+    finally:
+        _MODERN_ASK_REPLY.reset(reply_token)
+        _CURRENT_REQUEST_CONTEXT.reset(token)
+
+
+server = Server(
+    "psamvault",
+    version=_VERSION,
+    instructions=_SERVER_INSTRUCTIONS,
+    on_list_tools=_sdk_list_tools,
+    on_call_tool=_sdk_call_tool,
+)
+
 
 async def _run_server() -> None:
     async with stdio_server() as (read_stream, write_stream):

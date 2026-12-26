@@ -216,7 +216,7 @@ def _enforce_ask(monkeypatch, elicit_form):
 async def test_a_sent_prompt_that_times_out_records_ask_true(clean_policy, monkeypatch):
     seen = _watch_vek(monkeypatch)
 
-    async def elicit_form(message, requestedSchema):
+    async def elicit_form(message, requested_schema):
         raise TimeoutError("timed out")
 
     _enforce_ask(monkeypatch, elicit_form)
@@ -229,7 +229,7 @@ async def test_a_sent_prompt_that_times_out_records_ask_true(clean_policy, monke
 
 @pytest.mark.asyncio
 async def test_a_sent_cancel_records_ask_true(clean_policy, monkeypatch):
-    async def elicit_form(message, requestedSchema):
+    async def elicit_form(message, requested_schema):
         return type("Result", (), {"action": "cancel", "content": None})()
 
     _enforce_ask(monkeypatch, elicit_form)
@@ -241,7 +241,7 @@ async def test_a_sent_cancel_records_ask_true(clean_policy, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_sent_decline_records_ask_true(clean_policy, monkeypatch):
-    async def elicit_form(message, requestedSchema):
+    async def elicit_form(message, requested_schema):
         return type("Result", (), {"action": "decline", "content": None})()
 
     _enforce_ask(monkeypatch, elicit_form)
