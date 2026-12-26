@@ -41,7 +41,7 @@ has the details.
 
 ### Added
 
-- feat(policy): an entry can have its own mode, `entries.<name>.mcp_use`, which replaces `mcp_use` for that entry. It covers tools, `ask_each_time`, hosts and export files, so the vault can stay on `audit` while a few keys refuse what nobody listed. A human sets it for 1 to 3 entries with `psamvault policy entry-mcp-use` (psamvault 0.8.3 or later). `get_version` lists the entries that have one.
+- feat(policy): an entry can have its own mode, `entries.<name>.mcp_use`, which replaces `mcp_use` for that entry. It covers tools, `ask_each_time`, hosts and export files, so the vault can stay on `audit` while a few keys refuse what nobody listed. A human sets it for 1 to 3 entries with `psamvault policy mode` (psamvault 0.8.3 or later). `get_version` lists the entries that have one.
 
 ### Fixed
 

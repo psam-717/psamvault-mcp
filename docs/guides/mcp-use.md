@@ -56,8 +56,8 @@ answer; no answer, cancel, decline, or anything other than yes is a refusal (`as
 (psamvault 0.8.3 or later):
 
 ```
-psamvault policy entry-mcp-use enforce ledger-key pypi
-psamvault policy entry-mcp-use inherit ledger-key
+psamvault policy mode enforce ledger-key pypi
+psamvault policy mode inherit ledger-key
 ```
 
 It covers tools, `ask_each_time`, hosts and export files. `enforce` on an entry allows only its own list,
