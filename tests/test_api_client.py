@@ -11,7 +11,7 @@ import sys as _sys
 import os as _os
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
-from conftest import TEST_ACCESS_TOKEN, TEST_REFRESH_TOKEN
+from conftest import TEST_ACCESS_TOKEN, TEST_REFRESH_TOKEN, TEST_VEK
 
 
 class TestAuthHeaders:
@@ -175,9 +175,9 @@ class TestAddVaultEntry:
         result = await api_client.add_vault_entry(
             TEST_ACCESS_TOKEN,
             "github.com",
-            "aabb",
-            "ccdd",
-            username_hint="ada",
+            vek=TEST_VEK,
+            encrypted_blob="aabb",
+            iv="ccdd",
         )
         assert result == {"site_name": "github.com"}
         posted = httpx_mock.get_requests()
@@ -188,7 +188,6 @@ class TestAddVaultEntry:
         assert body["site_name"] == "github.com"
         assert body["encrypted_blob"] == "aabb"
         assert body["iv"] == "ccdd"
-        assert body["username_hint"] == "ada"
         assert body["login_url"] is None
 
     @pytest.mark.asyncio
@@ -200,8 +199,44 @@ class TestAddVaultEntry:
             json={"detail": "already exists"},
         )
         with pytest.raises(api_client.VaultConflictError):
-            await api_client.add_vault_entry(TEST_ACCESS_TOKEN, "github.com", "aabb", "ccdd")
+            await api_client.add_vault_entry(
+                TEST_ACCESS_TOKEN, "github.com", vek=TEST_VEK, encrypted_blob="aabb", iv="ccdd"
+            )
         assert [request.method for request in httpx_mock.get_requests()] == ["POST"]
+
+    @pytest.mark.parametrize("kind", ["site", "key"])
+    @pytest.mark.parametrize("replaced", [True, False])
+    @pytest.mark.asyncio
+    async def test_an_entry_under_a_replaced_vault_key_is_not_stored(
+        self, httpx_mock: HTTPXMock, session_file, monkeypatch, kind, replaced
+    ):
+        """psamvault rotate-key can finish while an entry is on its way.
+
+        The old token is refused and the store already holds a working one for the new key. Sending
+        the same entry again with it would store something nobody can open.
+        """
+        from mcp_server import session as session_mod
+
+        async def _refresh(_token: str):
+            if replaced:
+                session_mod.keyring.set_password("psamvault", "session.vek", "ff" * 32)
+            return ("new_access", "new_refresh")
+
+        monkeypatch.setattr(api_client, "_refresh_access_token", _refresh)
+        httpx_mock.add_response(method="POST", status_code=401)
+        if not replaced:
+            httpx_mock.add_response(method="POST", json={"ok": True})
+        sealed = {"vek": TEST_VEK, "encrypted_blob": "aabb", "iv": "ccdd"}
+        if kind == "site":
+            call = api_client.add_vault_entry(TEST_ACCESS_TOKEN, "github.com", **sealed)
+        else:
+            call = api_client.add_api_key_entry(TEST_ACCESS_TOKEN, "openai", "OpenAI", **sealed)
+        if replaced:
+            with pytest.raises(api_client.VaultKeyReplacedError, match="Nothing was stored"):
+                await call
+        else:
+            assert await call == {"ok": True}
+        assert len(httpx_mock.get_requests()) == (1 if replaced else 2)
 
 
 class TestCheckSiteExists:

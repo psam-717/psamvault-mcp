@@ -295,14 +295,18 @@ the server reads it:
 |---|---|
 | `~/.psamvault/config.env` | Non-sensitive configuration: `PSAMVAULT_API_URL`, log level. Written by `psamvault configure`. Plaintext, contains no secrets. |
 | `~/.psamvault/session.json` | A **presence marker** only. A live session is confirmed by the keychain entry, not this file: the file holds `{}` after migration, and a mere file creation by another process cannot fake a session because the keychain entry must also exist. |
-| OS keychain, service name `psamvault` | Every sensitive session value: `config.pepper`, `session.access_token`, `session.refresh_token`, `session.kdf_salt`, `session.vek`, `session.encrypted_vek`, `session.vek_iv`. On macOS Keychain, Windows Credential Manager, or Linux Secret Service. |
+| OS keychain, service name `psamvault` | Every sensitive session value: `config.pepper`, `session.access_token`, `session.refresh_token`, `session.kdf_salt`, `session.vek`, `session.encrypted_vek`, `session.vek_iv`, and `session.auth_version`, the encryption version of the account. On macOS Keychain, Windows Credential Manager, or Linux Secret Service. |
 | The psamvault backend | Encrypted vault entries and API key entries (encrypted blobs + IVs). The server decrypts them locally with the VEK; the plaintext never goes back to the backend. |
 | `~/.psamvault/policy.json` | CLI policy file. This server reads `entries.<name>.allow_hosts` for extra destinations and `mcp_use` / `entries.<name>.allow_tools` / `ask_each_time` for which tools may use a secret. It does not write the file. See [Destination allow list](#destination-allow-list) and [MCP use policy](#mcp-use-policy). |
 | `~/.psamvault/audit.jsonl` | One JSONL row per gated MCP use, allowed or denied, plus the CLI's own reveal and policy rows. Mode `0600`, rotated to `audit.jsonl.1` at 1,000,000 bytes. Never contains a secret. See [Audit trail](#audit-trail). |
 
 The VEK is the direct AES-256 key used to decrypt every vault entry. It is stored in the keychain
-after being decrypted locally at login time (login_password → HMAC → PBKDF2 → AES-GCM-decrypt → VEK).
+after being decrypted locally at login time by the psamvault CLI.
 No key derivation happens in the MCP server.
+
+An entry saved by psamvault 0.9 or later is encrypted together with the account, its kind and its id, with its
+name and login URL sealed inside. This server checks all of that before it uses a secret. An entry from an
+older version has no such protection until it is saved again.
 
 Clearing the session (the CLI's logout) deletes all keychain entries and removes the presence marker.
 When a required keychain value is missing, the server raises: `Session value '<key>' not found in
@@ -387,8 +391,8 @@ The server and its usage skill are a **pinned pair**, and the pairing ships *ins
 | `notes` | A one-line summary of the release. |
 | `tools` | The release's tool **fingerprint** — the sorted list of tool names. |
 
-The newest entry in the contract is **0.7.0** (skill floor 1.9.1, **breaking**). The 14 tools are the
-same, and some calls that worked before are refused until a human allows them. The
+The newest entry in the contract is **0.8.0** (skill floor 1.9.1). The 14 tools are the
+same. It reads and writes the entries of accounts that psamvault 0.9 moved to its new encryption. The
 skill floor is still 1.9.1, because the private skill does not document the 0.5.6 tool yet; the public
 usage skill in this repository is 1.11.0. Older entries are kept, so an
 install can be told what it is missing without reaching the network. The contract's own schema, skill repo/path, and

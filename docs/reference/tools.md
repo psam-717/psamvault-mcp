@@ -169,7 +169,8 @@ hints only — never passwords. Call this before browser_login to discover what 
 **Parameters.** None.
 
 **Returns.** `{"sites": [{"site_name": ..., "username_hint": ...}, ...], "total": <n>}` — or
-`{"error": ...}` when the session is missing or the request fails.
+`{"error": ...}` when the session is missing or the request fails. The username is read from the encrypted
+entry on this machine. It is `null` when there is none or the entry does not decrypt.
 
 **When to use it.** When the user asks "what credentials do I have?", and before any credential-
 dependent tool to discover the exact site name.
@@ -191,8 +192,8 @@ hint if available. Never returns the password. Use this before browser_login to 
 |---|---|---|---|
 | `site_name` | string | **yes** | The site to check e.g. 'github.com' |
 
-**Returns.** The backend's check result — `exists` plus the username hint when one is available (the
-upstream endpoint is described as returning `exists` bool and `username_hint`). Returns
+**Returns.** The backend's check result with `exists`, plus `username_hint` when the entry has a username,
+read from the encrypted entry on this machine. Returns
 `{"error": ...}` if the session is missing or the call fails.
 
 **When to use it.** Before calling any credential-dependent tool. If it returns `exists: false`, the

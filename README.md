@@ -1,6 +1,6 @@
 # psamvault-mcp
 
-**v0.7.0** — MCP server for [psamvault](https://pypi.org/project/psamvault/).
+**v0.8.0** — MCP server for [psamvault](https://pypi.org/project/psamvault/).
 
 Lets AI agents use your stored credentials without ever seeing their plaintext values. Also integrates with [pv-dotenv](https://pypi.org/project/pv-dotenv/) for runtime credential resolution in your `.env` files.
 
@@ -45,6 +45,9 @@ Tools are grouped into three categories. Always start in **Entry & Orientation**
 | **`export_key_to_env_file`** | Exports a vault API key into an agent's `.env` as an environment variable (default `HERMES_HOME/.env`) — updates in place, backs up, auto-verifies |
 | **`verify_api_key`** | Verifies a stored API key is valid against its provider's API — returns status, provider, and verification result |
 
+> **New in v0.8.0:** works with the encryption of psamvault 0.9. Update both together: once you log in with
+> psamvault 0.9, an older psamvault-mcp cannot read the entries you save.
+>
 > **Breaking in v0.7.0:** some calls that worked before are refused until you allow them once: running a
 > command with a secret, exporting a key to a file, and sending a secret to a host it does not belong to.
 > Commands also run without a shell, so a pipe or `&&` is refused. Each refusal names the command that
