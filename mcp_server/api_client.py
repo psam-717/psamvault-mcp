@@ -147,6 +147,26 @@ async def list_api_key_entries(access_token: str) -> list[dict]:
     return result
 
 
+async def export_api_key_entries(access_token: str) -> list[dict]:
+    """GET /apikeys/export/all — every API key entry with its encrypted part."""
+    async def _call(token: str):
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"{BASE_URL}/apikeys/export/all",
+                headers=_auth_headers(token),
+                timeout=30.0,
+            )
+        if response.status_code == 401:
+            return None
+        _handle_error(response)
+        return response.json()
+
+    result = await _call(access_token)
+    if result is None:
+        return await _refresh_and_retry(_call)
+    return result
+
+
 class ApiKeyLookupError(RuntimeError):
     """A caller-supplied API key name did not resolve to one stored key."""
 

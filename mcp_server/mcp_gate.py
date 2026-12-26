@@ -243,8 +243,16 @@ def _refusal(tool: str, entry: str | None, reason: str, mode: str) -> dict:
     }
 
 
-async def before_use(tool: str, entry: str | None) -> dict | None:
+async def before_use(
+    tool: str,
+    entry: str | None,
+    *,
+    program: str | None = None,
+    shell: bool | None = None,
+) -> dict | None:
     """Audit the decision and return a refusal, or ``None`` to continue.
+
+    ``program`` and ``shell`` go on the audit row of ``run_with_credential``.
 
     ``None`` means the tool may read the VEK. A refusal is returned instead
     of that read. This never raises.
@@ -294,6 +302,8 @@ async def before_use(tool: str, entry: str | None) -> dict | None:
             reason=reason,
             mcp_use=mode,
             ask=asked,
+            program=program,
+            shell=shell,
         )
     except Exception as exc:
         logger.warning("mcp-use audit was not written: %s", type(exc).__name__)

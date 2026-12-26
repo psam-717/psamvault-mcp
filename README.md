@@ -1,6 +1,6 @@
 # psamvault-mcp
 
-**v0.5.6** — MCP server for [psamvault](https://pypi.org/project/psamvault/).
+**v0.6.0** — MCP server for [psamvault](https://pypi.org/project/psamvault/).
 
 Lets AI agents use your stored credentials without ever seeing their plaintext values. Also integrates with [pv-dotenv](https://pypi.org/project/pv-dotenv/) for runtime credential resolution in your `.env` files.
 
@@ -45,10 +45,14 @@ Tools are grouped into three categories. Always start in **Entry & Orientation**
 | **`export_key_to_env_file`** | Exports a vault API key into an agent's `.env` as an environment variable (default `HERMES_HOME/.env`) — updates in place, backs up, auto-verifies |
 | **`verify_api_key`** | Verifies a stored API key is valid against its provider's API — returns status, provider, and verification result |
 
+> **Changed in v0.6.0:** nothing new is refused. A call that 0.7.0 will refuse now says so in a `warning`,
+> with the command that keeps it working. See
+> [What 0.7.0 will refuse](docs/guides/mcp-use.md#what-070-will-refuse).
+>
 > **Changed in v0.5.6:** a call that sends a secret to a host psamvault cannot tie to it still works, and
 > the result now has a `warning`. GitHub, OpenRouter, Render and Tavily keys are known. For any other
 > key, a human allows the host once: `psamvault policy allow-host <entry> <host>` (psamvault 0.8.0 or
-> later). A later release will refuse the hosts nobody allowed. See the [changelog](CHANGELOG.md).
+> later). 0.7.0 will refuse the hosts nobody allowed. See the [changelog](CHANGELOG.md).
 >
 > **New in v0.5.6:** `generate_and_store_password` — store a new site password without ever seeing it.
 
@@ -111,7 +115,7 @@ psamvault decrypts the credential locally, sends it only to that site
 (or the key's service), and returns the response with the secret scrubbed out
 ```
 
-Before any of that, `mcp_use` in `~/.psamvault/policy.json` decides whether the tool may use the secret at all. `audit` (the default when the key is absent) records the use and allows it, and does not ask. `enforce` refuses a tool that is not in `entries.<name>.allow_tools`, and asks in chat only when `ask_each_time` is true. `off` records the use and does not consult the list. A refusal starts with `STOP` and names `psamvault policy allow-tool <entry> <tool>` for a human. The check runs before decryption and before the host check. `get_version` reports the mode and, when the key is absent, the notice that a future release will default to enforce. Discovery tools are not gated. See [MCP use policy](docs/guides/mcp-use.md).
+Before any of that, `mcp_use` in `~/.psamvault/policy.json` decides whether the tool may use the secret at all. `audit` (the default when the key is absent) records the use and allows it, and does not ask. `enforce` refuses a tool that is not in `entries.<name>.allow_tools`, and asks in chat only when `ask_each_time` is true. `off` records the use and does not consult the list. A refusal starts with `STOP` and names `psamvault policy allow-tool <entry> <tool>` for a human. The check runs before decryption and before the host check. `get_version` reports the mode and, when the key is absent, the notice that 0.7.0 will default to enforce. Discovery tools are not gated. See [MCP use policy](docs/guides/mcp-use.md).
 
 A site password goes to the registrable domain of its site name or login URL, and to subdomains of that domain. An API key goes to hosts its service already names (a bundled verify recipe such as `github` → `api.github.com`, or a hostname in the service, the service hint, or the key name), including that registrable domain and its subdomains. For any other host, `mcp_use` `enforce` refuses the call. Every other mode, including the default, makes the request and adds a `warning` to the result that names the command to run: `psamvault policy allow-host <entry> <host>` (psamvault 0.8.0 or later). A redirect never carries the secret to another site that is not listed. There is no MCP parameter that grants a host. `target_url` must be an absolute `http` or `https` URL. Loopback and private addresses stay blocked.
 

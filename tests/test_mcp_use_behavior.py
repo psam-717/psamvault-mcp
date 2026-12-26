@@ -33,9 +33,9 @@ GATED = (
 
 NOTICE = (
     "mcp_use is not set, so it defaults to audit; "
-    "a future release will default to enforce; "
-    "run `psamvault policy mcp-use audit` to keep audit explicitly, "
-    "or `enforce` to opt in now"
+    "psamvault-mcp 0.7.0 will default to enforce, and allow only "
+    "use_credential, browser_login and verify_api_key until you list another tool; "
+    "run `psamvault policy mcp-use audit` to keep audit explicitly, or `enforce` to opt in now"
 )
 
 

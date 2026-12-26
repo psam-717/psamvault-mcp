@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from mcp_server import mcp_use as mcp_policy
 
 AUDIT_FILENAME = "audit.jsonl"
 MAX_AUDIT_BYTES = 1_000_000
+_PROGRAM = re.compile(r"[A-Za-z0-9._+-]{1,64}")
 
 
 def audit_path() -> Path:
@@ -48,12 +50,19 @@ def record_mcp_use(
     mcp_use: str,
     ask: bool = False,
     path: Path | None = None,
+    program: str | None = None,
+    shell: bool | None = None,
 ) -> None:
     """Append one MCP-use row. Never raises.
 
     The row is dropped when ``tool`` is not a tool name, ``reason`` is not in
     :data:`mcp_use.REASONS`, ``decision`` is not ``allow`` or ``deny``, or
     ``mcp_use`` is not a known mode. That is what keeps a secret out of the trail.
+
+    ``program`` and ``shell`` are for ``run_with_credential``: the name of the
+    program, without its folder or arguments, and whether the command needs a
+    shell. A name with other characters in it is written as null. Other tools
+    leave both out.
     """
     normalized = mcp_policy.normalize_tool(tool) if isinstance(tool, str) else None
     if (
@@ -81,6 +90,9 @@ def record_mcp_use(
         "mcp_use": mcp_use,
         "ask": bool(ask),
     }
+    if shell is not None:
+        row["program"] = program if program and _PROGRAM.fullmatch(program) else None
+        row["shell"] = bool(shell)
     try:
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     except OSError:
