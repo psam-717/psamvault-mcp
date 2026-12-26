@@ -124,6 +124,19 @@ async def test_the_sealed_login_url_does_count(serve, httpx_mock: HTTPXMock):
 
 
 @pytest.mark.asyncio
+async def test_key_notes_come_from_the_encrypted_part(signed_in, httpx_mock: HTTPXMock):
+    noted = {**KEY, "notes": "read only"}
+    moved = {**_row(entries.API_KEY, "bank", noted), "name": "pypi"}
+    httpx_mock.add_response(
+        url=f"{api_client.BASE_URL}/apikeys/export/all",
+        json=[_row(entries.API_KEY, "gh", noted, notes="stale"), moved],
+    )
+    result = await tools.list_api_keys()
+    assert [item["notes"] for item in result["api_keys"]] == ["read only", "(could not decrypt)"]
+    _nothing_leaked(result)
+
+
+@pytest.mark.asyncio
 async def test_usernames_come_from_the_encrypted_part(signed_in, httpx_mock: HTTPXMock):
     moved = {**_row(entries.VAULT, "bank.example", SITE), "site_name": "gitlab.com"}
     httpx_mock.add_response(

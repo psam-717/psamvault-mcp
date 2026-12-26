@@ -61,7 +61,7 @@ Guide: [Browser login](./guides/browser-login.md). Tool:
 
 ### API key discovery (`list_api_keys`)
 
-**What it is.** Lists all stored API key names with service hints, project grouping, and creation
+**What it is.** Lists all stored API key names with service hints, notes, project grouping, and creation
 dates — never the actual key values. The optional `project_name` filter narrows the list to keys
 stored under a project namespace.
 
