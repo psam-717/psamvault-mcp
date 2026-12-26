@@ -35,6 +35,25 @@ writes what that version stores.
 
 - test(crypto): fixed vectors that the psamvault CLI's tests read too.
 
+## 0.7.1 — 2026-12-26
+
+### Fixed
+
+- **A server that keeps running through an upgrade now says so.** The agent's host starts the server once per
+  session, so an open session keeps the old code after an upgrade. `get_version` now returns
+  `installed_version`, `restart_required: true` and a `warning` that says what to do, for as long as that
+  lasts. The next result of any other tool carries the same warning once, as a second text block. Start a new
+  agent session, or turn the psamvault MCP server off and on in the agent's settings. (#85)
+- `get_version` no longer mixes two releases after an upgrade: its `compatibility` block describes the release
+  that is running.
+- The server loads all its code when it starts. Before, a tool's first call after an upgrade could load a file
+  of the new version into the old server.
+- `psamvault-mcp compat --apply` says that open sessions still run the old version, and lists the ones it finds.
+- `psamvault-mcp doctor` recognises a server that was started through the `psamvault-mcp` command, and its
+  advice covers every agent host, not only Hermes.
+
+Sessions that run 0.7.0 or earlier can't notice the upgrade to this version. Restart them once.
+
 ## 0.7.0 — 2026-12-26
 
 ### Upgrade notes
