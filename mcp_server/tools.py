@@ -38,8 +38,11 @@ browser_login architecture:
 
 import asyncio
 import base64
+import functools
+import inspect
 import ipaddress
 import json
+import os
 import re
 import socket
 from pathlib import Path
@@ -47,7 +50,8 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
-from mcp_server import api_client, config_targets, egress
+from mcp_server import api_client, command_line, config_targets, destinations, egress, upcoming
+from mcp_server import policy as mcp_policy
 from mcp_server.redact import redact_obj, redact_text, redact_url
 from mcp_server import verify as verify_executor
 from mcp_server import verify_recipes
@@ -240,14 +244,86 @@ def _session_block() -> dict | None:
     return {"error": "Not logged in. Run 'psamvault login' in your terminal first."}
 
 
-async def _require_mcp_use(tool: str, entry: str | None) -> dict | None:
+async def _require_mcp_use(tool: str, entry: str | None, **recorded) -> dict | None:
     """Refuse this use before ``get_vek()`` when policy says so.
 
     ``None`` means the call may continue. The audit row is already written.
     """
     from mcp_server.mcp_gate import before_use
 
-    return await before_use(tool, entry)
+    return await before_use(tool, entry, **recorded)
+
+
+def _add_warning(result: dict, lines: list[str | None]) -> dict:
+    """Append lines to the result's ``warning``, once each."""
+    present = result.get("warning") or ""
+    fresh = [line for line in dict.fromkeys(lines) if line and line not in present]
+    if fresh:
+        result["warning"] = "\n".join(([present] if present else []) + fresh)
+    return result
+
+
+def _announces(notices):
+    """Say on the result what the next release will refuse.
+
+    ``notices(policy, arguments)`` returns the lines. They go on a call that ran.
+    One that was refused, or failed before it did anything, already says why.
+    """
+    def wrap(function):
+        signature = inspect.signature(function)
+
+        @functools.wraps(function)
+        async def run(*args, **kwargs):
+            result = await function(*args, **kwargs)
+            ran = "error" not in result or result.get("exit_code", -1) != -1 or result.get("timed_out")
+            if not ran:
+                return result
+            bound = signature.bind(*args, **kwargs)
+            bound.apply_defaults()
+            try:
+                lines = notices(mcp_policy.load(), bound.arguments)
+            except Exception as exc:
+                logger.warning("upcoming-change notice was not built: %s", type(exc).__name__)
+                return result
+            return _add_warning(result, lines)
+
+        return run
+
+    return wrap
+
+
+def _key_destination(argument: str, url: str | None, binding: dict, *, local: bool = False) -> str | None:
+    """The warning for a URL argument that receives the key itself.
+
+    ``local`` is for an MCP server's own address: one on this machine is usual,
+    and the key does not leave it.
+    """
+    if not url:
+        return None
+    internal = _url_blocked(url)
+    if internal:
+        host = (urlparse(url).hostname or "").rstrip(".").lower()
+        address = _as_ip(host) if host else None
+        if local and (host == "localhost" or host.endswith(".localhost") or (address and address.is_loopback)):
+            return None
+        return upcoming.internal_host(argument, internal)
+    return egress.refusal(url, warn=True, **binding)
+
+
+def _known_variables(env_var_name: str | None, extra_env: dict | None) -> dict[str, str]:
+    """Names a command may use as ``$NAME``, without the secret's value."""
+    names = {str(key): str(value) for key, value in (extra_env or {}).items()}
+    if env_var_name:
+        names[env_var_name] = ""
+        if env_var_name.upper() == "TWINE_PASSWORD":
+            names["TWINE_USERNAME"] = "__token__"
+    return names
+
+
+def _read_command(command: str, inject_as: str, env_var_name: str | None,
+                  extra_env: dict | None) -> command_line.Parsed:
+    injected = env_var_name if inject_as == "env" else None
+    return command_line.parse(command, _known_variables(injected, extra_env), environment=os.environ)
 
 # ── Singleton Playwright browser manager ───────────────────────────────────────
 # We keep one Chromium instance alive for the lifetime of the MCP server.
@@ -957,6 +1033,15 @@ async def scan_and_protect(
 # ── run_with_credential tool ─────────────────────────────────────────────
 
 
+def _run_notices(loaded, given: dict) -> list[str | None]:
+    parsed = _read_command(given["command"], given["inject_as"], given["env_var_name"], given["extra_env"])
+    return [
+        upcoming.tool(loaded, "run_with_credential", given["site_name"]),
+        upcoming.shell(loaded, parsed),
+    ]
+
+
+@_announces(_run_notices)
 async def run_with_credential(
     site_name: str,
     command: str,
@@ -972,8 +1057,13 @@ async def run_with_credential(
     Stdout and stderr are scrubbed of the secret and its common encodings.
     That scrub is defence in depth, not a boundary. Every http(s) URL in the
     command is limited to the entry's own site or the API key's service hosts,
-    or to a host a human listed in ``~/.psamvault/policy.json``. A command
-    with no URL is not host-checked.
+    or to a host a human listed in ``~/.psamvault/policy.json``. A host given to
+    curl, wget, HTTPie or netcat without ``http(s)://`` adds a warning when it is
+    not one of those. A command that names no host is not host-checked.
+
+    The command still runs through the platform shell. One that needs it (a pipe,
+    ``&&``, a redirect, ``$(...)``) carries a warning: 0.7.0 runs programs without
+    a shell unless a human turns ``allow_shell`` on.
 
     The credential is looked up first in API key entries, then vault entries.
 
@@ -997,8 +1087,15 @@ async def run_with_credential(
         - ``stdout``: str — stdout with the credential scrubbed
         - ``stderr``: str — stderr with the credential scrubbed
         - ``error``: str — error details if command could not run
+        - ``warning``: str — an unknown host, or something 0.7.0 will refuse
     """
-    blocked = await _require_mcp_use("run_with_credential", site_name)
+    parsed = _read_command(command, inject_as, env_var_name, extra_env)
+    blocked = await _require_mcp_use(
+        "run_with_credential",
+        site_name,
+        program=next(iter(parsed.programs()), None),
+        shell=not parsed.plain,
+    )
     if blocked:
         return blocked
     session_block = _session_block()
@@ -1061,7 +1158,7 @@ async def run_with_credential(
         binding = _binding_kwargs(site_name, encrypted_entry, decrypted, entry_type)
         refuse_unlisted = egress.refuses_unlisted_hosts()
         warnings: list[str] = []
-        _url_re = re.compile(r"https?://[^\s\"'<>|;&$`!(){}]+")
+        _url_re = re.compile(r"(?i)https?://[^\s\"'<>|;&$`!(){}]+")
         for _match in _url_re.finditer(command):
             _url = _match.group(0)
             _ssrf_err = _url_blocked(_url)
@@ -1090,6 +1187,22 @@ async def run_with_credential(
                         f"'{_url[:120]}'. {_dest}"
                     ),
                 }
+
+        _known = {str(k): str(v) for k, v in (extra_env or {}).items()}
+        if inject_as == "env" and env_var_name:
+            _known[env_var_name] = destinations.SECRET
+        for _found in destinations.bare_destinations(parsed, _known, through_shell=True):
+            if _found.url is None or egress.destination(_found.url) is None:
+                warnings.append(upcoming.unknown_host(_found.program, _found.shown))
+                continue
+            _internal = _url_blocked(_found.url)
+            _dest = (
+                upcoming.internal_host(f"{_found.program} {_found.shown}", _internal)
+                if _internal
+                else egress.refusal(_found.url, policy=policy, warn=True, **binding)
+            )
+            if _dest and _dest not in warnings:
+                warnings.append(_dest)
 
         from mcp_server.cmd_runner import run_command_with_credential as _run_cmd
 
@@ -1121,6 +1234,19 @@ async def run_with_credential(
 
 # ── export_key_to_mcp_config tool ─────────────────────────────────────────────
 
+def _own_file(resolve) -> Path | None:
+    try:
+        return resolve()
+    except ValueError:
+        return None
+
+
+@_announces(lambda loaded, given: [
+    upcoming.tool(loaded, "export_key_to_mcp_config", given["key_name"]),
+    upcoming.export_path(
+        loaded, given["config_path"], _own_file(config_targets.resolve_hermes_config_path), "config_path"
+    ),
+])
 async def export_key_to_mcp_config(
     key_name: str,
     server_name: str,
@@ -1308,7 +1434,8 @@ async def export_key_to_mcp_config(
         agent,
         dry_run,
     )
-    return {
+    binding = _binding_kwargs(key_name, encrypted_entry, decrypted, "api_key")
+    return _add_warning({
         "success": True,
         "verification": verification,
         "action": result["action"],
@@ -1319,9 +1446,21 @@ async def export_key_to_mcp_config(
         "dry_run": dry_run,
         "credential": f"vault key '{key_name}' (redacted)",
         "note": "Restart the agent host (new session) for the MCP server tools to load.",
-    }
+    }, [
+        _key_destination("url", url, binding, local=True),
+        _key_destination("verify_url", verify_url, binding),
+    ])
 
 
+@_announces(lambda loaded, given: [
+    upcoming.tool(loaded, "export_key_to_env_file", given["key_name"]),
+    upcoming.export_path(
+        loaded,
+        given["env_path"],
+        _own_file(lambda: config_targets.resolve_agent_env_path(given["agent"])),
+        "env_path",
+    ),
+])
 async def export_key_to_env_file(
     key_name: str,
     env_var_name: str,
@@ -1446,7 +1585,8 @@ async def export_key_to_env_file(
         agent,
         dry_run,
     )
-    return {
+    binding = _binding_kwargs(key_name, encrypted_entry, decrypted, "api_key")
+    return _add_warning({
         "success": True,
         "verification": verification,
         "agent": agent,
@@ -1458,7 +1598,7 @@ async def export_key_to_env_file(
         "dry_run": dry_run,
         "credential": f"vault key '{key_name}' (redacted)",
         "note": "Restart the agent host (new session) so tools pick up the new variable.",
-    }
+    }, [_key_destination("verify_url", verify_url, binding)])
 
 
 async def verify_api_key(
@@ -1539,7 +1679,8 @@ async def verify_api_key(
     detail = v_result["detail"]
     if not v_result["success"]:
         detail = f"{detail} (error_class={v_result['error_class']})"
-    return {
+    binding = _binding_kwargs(key_name, encrypted_entry, decrypted, "api_key")
+    return _add_warning({
         "success": v_result["success"],
         "verification": "verified" if v_result["success"] else "failed",
         "key_name": key_name,
@@ -1547,7 +1688,7 @@ async def verify_api_key(
         "status": v_result["status"],
         "error_class": v_result["error_class"],
         "detail": detail,
-    }
+    }, [_key_destination("verify_url", verify_url, binding)])
 
 
 # ── generate_and_store_password ────────────────────────────────────────────

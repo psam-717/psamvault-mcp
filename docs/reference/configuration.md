@@ -248,6 +248,8 @@ The same file says which MCP tools may use a stored secret. This server reads it
 | `mcp_use` | `"audit"`, `"enforce"`, or `"off"`. Absent, JSON `null`, or any other value is `"audit"`. A missing file, a file that cannot be read (including one that is not UTF-8), or JSON that is not an object is `"audit"` with no entries and a warning. A bad value is not treated as `"enforce"`. |
 | `entries.<name>.allow_tools` | Tool names that may use that entry once `mcp_use` is `"enforce"`. Compared after trim and casefold. A token that is not a tool name (`^[a-z][a-z0-9_]*$`) is ignored. A name that is a tool name but does not decrypt a secret is kept, so a hand-edited future name still matches. |
 | `entries.<name>.ask_each_time` | JSON `true` only. Anything else, including a missing key, is false. |
+| `export_paths` | A list of absolute file paths the export tools may write, besides the agent host's own file. One file each: a folder does not cover what is in it. `~` is the home directory. In this release a file that is not listed is written with a `warning`; 0.7.0 refuses it. A human adds one with `psamvault policy allow-path <file>` (psamvault 0.8.2 or later). |
+| `run_with_credential.allow_shell` | JSON `true` lets commands use shell features such as a pipe or `&&`. Absent is false. In this release such a command runs with a `warning`; 0.7.0 refuses it unless this is true. A human sets it with `psamvault policy allow-shell on` (psamvault 0.8.2 or later). |
 
 Entry lookup is the same rule as `allow_hosts`: the tool argument and the leaf after the last `/`, matched casefolded against trimmed keys. Several matches union their tool lists, and `ask_each_time` is true when any match is JSON `true`.
 
@@ -259,7 +261,7 @@ Entry lookup is the same rule as `allow_hosts`: the tool argument and the leaf a
 
 When the key is absent, `get_version` includes this `notice` and other tool results do not. A missing file counts. So does a file that raises while it is being read, including a UTF-16 file saved by an editor. The mode, the notice, and the audit row then agree on `audit`. `get_version` does not report `audit` while a tool denies the same file as `enforce`:
 
-> mcp_use is not set, so it defaults to audit; a future release will default to enforce; run `psamvault policy mcp-use audit` to keep audit explicitly, or `enforce` to opt in now.
+> mcp_use is not set, so it defaults to audit; psamvault-mcp 0.7.0 will default to enforce, and allow only use_credential, browser_login and verify_api_key until you list another tool; run `psamvault policy mcp-use audit` to keep audit explicitly, or `enforce` to opt in now.
 
 An explicit `"audit"`, `"enforce"`, or `"off"` sets `notice` to null. An unknown value is `"audit"` with a warning and no notice.
 
@@ -280,6 +282,8 @@ Human commands, all of them terminal-only when they write: `psamvault policy all
 Every gated call appends one row to `~/.psamvault/audit.jsonl` before decryption, whether the decision was allow or deny. Discovery calls do not, except `generate_and_store_password`, which appends one `allow` row before it generates the password. A write failure does not fail the tool. The password is never a field on the row.
 
 The row is one compact JSON object per line (no space after `:` or `,`), UTF-8, file mode `0600`, directory mode `0700`. The directory mode is applied when the filesystem accepts `chmod`. A failure to change the directory mode does not drop the row and does not fail the tool. The file mode is applied after the append, and a failure of that `chmod` leaves the row in place. At 1,000,000 bytes the file is renamed to `audit.jsonl.1` (an existing `.1` is replaced). `command` is `mcp <tool>`, `caller` is `mcp`, `policy` is null, `signals` is `[]`, `tty` is false, and `reason` is one of `listed`, `not-listed`, `mcp-use-off`, `ask-declined`, `ask-unanswered`. `ask` is true only when an `elicitation/create` request was sent. It is false when the client has no form elicitation or there is no session to send on, under `audit` and `off`, and when `enforce` refused the tool before a prompt. A prompt that was sent and then declined, cancelled, timed out, or answered with an empty form stays `ask` true. The decision is still `ask-unanswered` when no usable yes arrived, including when nothing was sent. The CLI's `McpPlan.ask` is the earlier flag, "should a prompt be attempted". This row records whether that attempt reached the client. The row has no field for a secret.
+
+A `run_with_credential` row also has `program`, the name of the program without its folder or arguments, and `shell`, true when the command only works through a shell. The arguments are never recorded. A program name with characters outside `A-Z a-z 0-9 . _ + -`, or longer than 64, is null. `shell` is how you find out, before you upgrade to 0.7.0, whether an agent depends on it.
 
 ## Where vault state lives
 
@@ -382,10 +386,9 @@ The server and its usage skill are a **pinned pair**, and the pairing ships *ins
 | `notes` | A one-line summary of the release. |
 | `tools` | The release's tool **fingerprint** — the sorted list of tool names. |
 
-The newest entry in the contract is **0.5.6** (skill floor 1.9.1, **not** breaking). No tool was removed
-or renamed, and a host that is not on a secret's list is a warning unless `mcp_use` is `enforce`. It
-adds `generate_and_store_password`, so the fingerprint is 14 tools. The
-skill floor is still 1.9.1, because the private skill does not document the new tool yet; the public
+The newest entry in the contract is **0.6.0** (skill floor 1.9.1, **not** breaking). The 14 tools are the
+same as in 0.5.6, and nothing new is refused: a call that 0.7.0 will refuse carries a `warning`. The
+skill floor is still 1.9.1, because the private skill does not document the 0.5.6 tool yet; the public
 usage skill in this repository is 1.11.0. Older entries are kept, so an
 install can be told what it is missing without reaching the network. The contract's own schema, skill repo/path, and
 `installed_path` (`skills/psam-custom/psamvault-mcp/SKILL.md` under `HERMES_HOME`) head the file.

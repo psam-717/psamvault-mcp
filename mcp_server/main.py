@@ -93,7 +93,9 @@ _SERVER_INSTRUCTIONS = (
         "off records and does not consult the list. "
         "If the result starts with STOP, stop. Tell the human the command in the error. "
         "Do not edit policy.json, do not run psamvault, and do not try another tool to get the secret. "
-        "get_version reports the mode and, when mcp_use is absent, the notice that a future release will default to enforce.\n\n"
+        "get_version reports the mode and, when mcp_use is absent, the notice that 0.7.0 will default to enforce. "
+        "A warning on any result means the user has something to decide, such as a call that 0.7.0 will refuse: "
+        "tell them what it says and do not run the command yourself.\n\n"
 
         "5. ALWAYS call search_vault_tools first to find the right tool for your task. "
         "If you are unsure which sites are stored, call list_vault_sites(). "
@@ -154,7 +156,7 @@ _TOOL_REGISTRY: dict[str, str] = {
     "search_vault_tools": _ENTRY_DESCRIPTION,
     "get_version": (
         "Return the installed psamvault-mcp version and the mcp_use mode. "
-        "When the key is absent, mcp_use.notice says a future release will default to enforce. "
+        "When the key is absent, mcp_use.notice says 0.7.0 will default to enforce. "
         "That notice is only on this result, not on other tool results."
     ),
 
@@ -254,7 +256,7 @@ TOOL_DEFINITIONS = [
         description=(
             "[🛠 Entry & Orientation] Return the installed psamvault-mcp version and the mcp_use mode. "
             "No session or login required. "
-            "mcp_use is audit, enforce, or off. When the key is absent, notice says a future release will default to enforce. "
+            "mcp_use is audit, enforce, or off. When the key is absent, notice says 0.7.0 will default to enforce. "
             "Show that notice from this result. It is not repeated on other tool results."
         ),
         input_schema={
@@ -604,6 +606,10 @@ TOOL_DEFINITIONS = [
             "for that entry in ~/.psamvault/policy.json under entries[\"<entry>\"].allow_hosts. "
             "Any other URL adds the same warning, or is refused before the command runs under mcp_use enforce. Loopback and private URLs stay blocked. "
             "A command with no URL is not host-checked, because the destination is not in the command.\n\n"
+            "Run one program per call, without shell features: no pipe, &&, ;, redirect or $(...). "
+            "Use workdir instead of cd, and extra_env for variables. A glob such as dist/* is fine. "
+            "A command that needs a shell still runs in this release and adds a warning; 0.7.0 refuses it "
+            "unless a human turns allow_shell on.\n\n"
             "The child is always started with PSAMVAULT_AGENT=1. extra_env cannot override it, "
             "including with 0 or an empty value, and neither can naming that variable as env_var_name. "
             "The psamvault CLI reveal gate then refuses a reveal. "

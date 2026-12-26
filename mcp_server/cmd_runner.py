@@ -420,7 +420,7 @@ async def run_command_with_credential(
     # env_var_name is PSAMVAULT_AGENT. Set it last, on the dict the child
     # actually receives. The CLI treats a truthy value as an agent and the
     # default human-only policy then refuses the reveal.
-    env[_AGENT_ENV] = "1"
+    _set(env, _AGENT_ENV, "1")
 
     # Run the command on a WORKER THREAD with a blocking Popen. Two independent traps live here:
     #
@@ -466,6 +466,14 @@ async def run_command_with_credential(
         "stdout": stdout_text,
         "stderr": stderr_text,
     }
+
+
+def _set(env: dict[str, str], name: str, value: str) -> None:
+    """Set one variable. On Windows ``Path`` and ``PATH`` are the same one, so the other spelling goes."""
+    if os.name == "nt":
+        for other in [key for key in env if key.upper() == name.upper()]:
+            del env[other]
+    env[name] = value
 
 
 def _run_blocking(
