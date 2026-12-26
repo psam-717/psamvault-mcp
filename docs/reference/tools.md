@@ -47,7 +47,8 @@ The destination check still runs after an allow, because it needs the decrypted 
 
 | `mcp_use` | What a gated tool does |
 |---|---|
-| `audit` (default when the key is absent, and when the value or the file is unusable) | Allowed. One audit row, reason `listed` or `not-listed`. Never asks. |
+| not set, or the value or the file is unusable | `use_credential`, `browser_login` and `verify_api_key` are allowed for every entry, reason `starter`. The other three are refused unless listed. `ask_each_time` applies. |
+| `audit` | Allowed. One audit row, reason `listed` or `not-listed`. Never asks. |
 | `enforce` | Unlisted is refused, reason `not-listed`, with no ask. Listed is allowed, reason `listed`, and the server asks in chat only when `ask_each_time` is JSON `true`. |
 | `off` | Allowed. Reason `mcp-use-off`. The tool list is not consulted. Never asks. |
 
@@ -63,9 +64,9 @@ generated. `ask` is false. The reason is `not-listed` under `audit` and `enforce
 not consulted) and `mcp-use-off` under `off`. The row names the tool and the site. It has no field
 for the password.
 
-`get_version` returns `mcp_use.mode`, `mcp_use.notice`, and `mcp_use.warnings`. `notice` is the
-planned-flip sentence when `mcp_use` is absent, and null when the mode was set explicitly. A file
-that cannot be read as UTF-8 counts as absent: the mode is `audit`, the notice is present, and a
+`get_version` returns `mcp_use.mode`, `mcp_use.notice`, and `mcp_use.warnings`. `notice` says
+which tools an unset `mcp_use` allows, and is null when the mode was set explicitly. A file
+that cannot be read as UTF-8 counts as absent: the mode is `enforce`, the notice is present, and a
 warning names the read error. The same call's audit row uses that mode. It is not
 copied onto other tool results.
 
@@ -112,7 +113,7 @@ Plus `mcp_use`:
 | Field | Meaning |
 |---|---|
 | `mode` | `audit`, `enforce`, or `off`. Absent or invalid is `audit`. |
-| `notice` | The planned-flip sentence when `mcp_use` was not set. `null` when the mode is explicit. |
+| `notice` | Which tools an unset `mcp_use` allows. `null` when the mode is explicit. |
 | `warnings` | Loader warnings (unknown mode, bad `allow_tools`, a file that is not an object). Empty when there are none. |
 
 If the contract cannot be read, `compatibility` degrades to `{"error": "<type>: <message>"}` — a
@@ -395,8 +396,8 @@ service. A site password belongs on the registrable domain of its site name or l
 subdomains of that domain. An API key belongs on hosts its service already names — a bundled verify
 recipe matched from the service, the service hint, or the key name, or a hostname written in those
 fields — including that host's registrable domain and subdomains, or on hosts a human has listed for
-the entry. Do not send a secret anywhere else. For any other host, mcp_use enforce refuses the call;
-every other mode, including the default, makes it and adds a warning to the result. Tell the user
+the entry. Do not send a secret anywhere else. Any other host is refused, unless mcp_use is audit or off:
+then the call is made and the result has a warning. Tell the user
 what the warning says. A redirect never carries the secret to another site that is not listed. Loopback and private
 addresses stay blocked, and allow_hosts cannot override that block. target_url must be an absolute
 http or https URL.
@@ -409,7 +410,7 @@ other value is one host. There is no MCP parameter that grants a host.
 The credential value is not returned. Response bodies and headers are scrubbed of the secret in its
 raw form, reversed text, 8-character prefix, and common encodings (base64 and urlsafe base64, with
 and without padding, URL-encoding, hex, and the basic-auth user:pass blob). Scrubbing is defence in
-depth. The host check is the boundary under `enforce`.
+depth. The host check is the boundary.
 
 Supported injection modes: bearer_token, api_key_header, basic_auth.
 
@@ -440,7 +441,7 @@ return `{"error": ...}` — including `header_name is required when inject_as='a
 unknown `inject_as` mode, an unknown credential, a rejected internal-address target, a target that
 is not an absolute http(s) URL, and, under `enforce`, a host the entry is not allowed to receive or
 a redirect to one. The refusal names `~/.psamvault/policy.json` and `allow_hosts` so a human can add
-the host. In the other modes a redirect to another site is followed without the secret. The server
+the host. Under `audit` and `off` a redirect to another site is followed without the secret. The server
 does not follow more than 5 redirects.
 
 **When to use it.** When the request goes to that entry's own site, or to the API key's service.
@@ -461,7 +462,7 @@ above. Scrubbing is defence in depth. The host check is what says where the secr
 
 **Group:** API Key Operations. Gated by [MCP use policy](#which-tools-may-use-a-secret) before decryption and before the host check.
 
-**Purpose**, verbatim: Run a shell command with a credential injected as an environment variable or
+**Purpose**, verbatim: Run a program with a credential injected as an environment variable or
 stdin pipe. Use this for a CLI that reads a token from the environment or stdin (twine upload, docker
 login, npm publish, git push, pip install), not for an HTTP API — that is use_credential.
 
@@ -474,14 +475,13 @@ contacts a host never written in the command, can still move the value.
 Every http(s) URL written in the command is checked the same way as use_credential. A site password
 may only be used when those URLs stay on that site. An API key may only be used when they stay on
 its service hosts, or on hosts a human allowed for that entry in ~/.psamvault/policy.json under
-entries["<entry>"].allow_hosts. Any other URL adds the same warning, or is refused before the
-command runs under mcp_use enforce. Loopback and private URLs stay blocked. A command with no URL is
+entries["<entry>"].allow_hosts. Any other URL is refused before the command runs, or
+adds a warning when mcp_use is audit. Loopback and private URLs stay blocked. A command with no URL is
 not host-checked, because the destination is not in the command.
 
 Run one program per call, without shell features: no pipe, &&, ;, redirect or $(...). Use workdir
-instead of cd, and extra_env for variables. A glob such as dist/* is fine. A command that needs a
-shell still runs in this release and adds a warning; 0.7.0 refuses it unless a human turns
-allow_shell on.
+instead of cd, and extra_env for variables. A glob such as dist/* is fine. A command that needs a shell is
+refused unless a human turned allow_shell on.
 
 The child is always started with PSAMVAULT_AGENT=1. extra_env cannot override it, including with 0 or
 an empty value, and neither can naming that variable as env_var_name. The psamvault CLI reveal gate
@@ -511,7 +511,7 @@ Only site_name and command are required. When inject_as='env', env_var_name is r
 | Name | Type | Required | Meaning (registry text) |
 |---|---|---|---|
 | `site_name` | string | **yes** | The credential to use. This can be an API key name (e.g. 'pypi', 'testpypi', 'github-api') or a vault site name (e.g. 'github.com', 'dockerhub'). Check with list_api_keys or list_vault_sites first. |
-| `command` | string | **yes** | Shell command to run with the credential injected. Example: 'twine upload dist/*' or 'git push origin main' |
+| `command` | string | **yes** | Program and arguments to run with the credential injected. Example: 'twine upload dist/*' or 'git push origin main' |
 | `inject_as` | string, enum `env` `stdin` | no (default `env`) | 'env' — set credential as an environment variable (requires env_var_name). 'stdin' — pipe credential as stdin to the process. |
 | `env_var_name` | string | required when `inject_as='env'` | The environment variable name to set the credential as. Examples: 'TWINE_PASSWORD', 'GITHUB_TOKEN', 'DOCKER_PASSWORD', 'NPM_TOKEN'. When 'TWINE_PASSWORD' is used, TWINE_USERNAME is automatically set to '__token__'. |
 | `extra_env` | object | no | Optional additional environment variables to pass to the subprocess. These are non-sensitive values merged into the subprocess environment alongside the credential. `PSAMVAULT_AGENT` is forced to `1` after this and cannot be overridden. Example: `{'TWINE_REPOSITORY_URL': 'https://upload.pypi.org/legacy/'}` |
@@ -617,10 +617,10 @@ entering chat.
 | `command` | string | one of `url` / `command` | Stdio transport: executable for the MCP server, e.g. 'uvx', 'npx'. Provide url (HTTP) XOR command (stdio). |
 | `args` | array of string | no | Optional args for a stdio MCP server command. |
 | `env_var_name` | string | required when `inject_as='env'` | Env var to set the key as. |
-| `config_path` | string | no | Optional explicit path to the Hermes config.yaml. Defaults to $HERMES_HOME/config.yaml or the platform default. |
+| `config_path` | string | no | Optional explicit path to the Hermes config.yaml. Defaults to $HERMES_HOME/config.yaml or the platform default. Any other file is refused until a human lists it with `psamvault policy allow-path`. |
 | `replace` | boolean | no (default `false`) | If the mcp_servers entry already exists, error unless replace=true. |
 | `dry_run` | boolean | no (default `false`) | Preview the change and write nothing. Returns the action that would occur. |
-| `verify_url` | string | no | Optional read-only provider endpoint to probe with the key (whoami). Overrides the bundled recipe for providers that have one; required for HTTP providers without a recipe unless skip_verify=true. |
+| `verify_url` | string | no | Optional read-only provider endpoint to probe with the key (whoami). Overrides the bundled recipe for providers that have one; required for HTTP providers without a recipe unless skip_verify=true. It must be on a host the key may be sent to. |
 | `skip_verify` | boolean | no (default `false`) | Loud escape hatch for providers that CANNOT be probed (or stdio/env exports where you ran a manual check). It never overrides a failed probe: a key the provider rejects is definitively invalid and the write is blocked. The result records verification: skipped when it applies. |
 
 **Returns.** On success: `success`, `verification` (`verified` | `skipped` | `failed`), `action`,
@@ -662,9 +662,9 @@ env_path to target a host without a verified default location.
 | `key_name` | string | **yes** | Name of the vault API key to export (see list_api_keys). |
 | `env_var_name` | string | **yes** | Environment variable to set, e.g. 'TAVILY_API_KEY'. |
 | `agent` | string, enum `hermes` | no (default `hermes`) | Target agent host whose .env to write. v1 has a verified location for 'hermes' only; other hosts need env_path. |
-| `env_path` | string | no | Optional explicit path to the .env file. Overrides the per-agent default. |
+| `env_path` | string | no | Optional explicit path to the .env file. Overrides the per-agent default. Any other file is refused until a human lists it with `psamvault policy allow-path`. |
 | `dry_run` | boolean | no (default `false`) | Preview the change and write nothing. Returns the action that would occur. |
-| `verify_url` | string | no | Optional read-only provider endpoint to probe with the key (whoami). Overrides the bundled recipe; required for providers without one unless skip_verify=true. |
+| `verify_url` | string | no | Optional read-only provider endpoint to probe with the key (whoami). Overrides the bundled recipe; required for providers without one unless skip_verify=true. It must be on a host the key may be sent to. |
 | `skip_verify` | boolean | no (default `false`) | Loud escape hatch for providers with no probe endpoint. It never overrides a failed probe: a key the provider rejects is definitively invalid and the write is blocked. The result records verification: skipped when it applies. |
 
 **Returns.** On success: `success`, `verification`, `agent`, `variable`, `action`, `env_path`, `line`,
@@ -672,6 +672,10 @@ env_path to target a host without a verified default location.
 to restart the agent host. A failed verification returns `success: false`,
 `verification: "failed"`, `detail`, `error`, `agent`, and `variable`. A write failure returns
 `{"error": "could not write <target>: <reason>"}`.
+
+`env_path` must be the agent host's own file or one a human listed with
+`psamvault policy allow-path <file>`. `verify_url` must be on a host the key may be sent to. Otherwise
+the call returns `{"error": ...}` and nothing is written.
 
 **When to use it.** When an agent **tool** (not an MCP server) reads its credential from a dotenv
 file. Only `agent="hermes"` has a verified `.env` location — never invent a path; an unknown host is
@@ -700,7 +704,7 @@ export_key_to_mcp_config or whenever you need to prove a stored key still works.
 | Name | Type | Required | Meaning (registry text) |
 |---|---|---|---|
 | `key_name` | string | **yes** | Name of the vault API key to verify (see list_api_keys). |
-| `verify_url` | string | no | Optional read-only provider endpoint to probe with the key (whoami). Overrides the bundled recipe; required for providers without a recipe. |
+| `verify_url` | string | no | Optional read-only provider endpoint to probe with the key (whoami). Overrides the bundled recipe; required for providers without a recipe. It must be on a host the key may be sent to. |
 
 **Returns.** `success`, `verification` (`verified` | `failed`), `key_name`, `provider`, `status`,
 `error_class`, `detail`. When no recipe exists for the provider and no `verify_url` was given, it

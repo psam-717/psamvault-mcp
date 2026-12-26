@@ -9,6 +9,47 @@ contract calls newest, so the two cannot silently drift apart.
 
 Releases up to and including 0.4.6 predate this file — see the [GitHub releases](https://github.com/psam-717/psamvault-mcp/releases).
 
+## 0.7.0
+
+### Upgrade notes
+
+**Breaking.** This release refuses the calls 0.6.0 warned about. If your agents run without a `warning` on
+0.6.0, they run on this version too.
+
+- **Allow what your agents use, once.** Each refusal names the command:
+
+  ```bash
+  psamvault policy allow-tool pypi run_with_credential      # let a tool use an entry
+  psamvault policy allow-host openai-prod api.openai.com    # let a secret go to a host
+  psamvault policy allow-path ~/project/.env                # let an export write a file
+  psamvault policy allow-shell on                           # let commands use pipes and &&
+  ```
+
+- **Or keep the old behaviour.** `psamvault policy mcp-use audit` allows every tool, host and file as
+  before. Commands still run without a shell until `allow-shell` is on.
+- **Update psamvault to 0.8.2 or later first.** `allow-path` and `allow-shell` are new there.
+
+[What else is refused, and how to allow it](docs/guides/mcp-use.md#what-else-is-refused-and-how-to-allow-it)
+has the details.
+
+### Changed
+
+- feat(policy)!: with no `mcp_use` in `policy.json`, only `use_credential`, `browser_login` and `verify_api_key` may use a secret. `run_with_credential` and the two export tools need `psamvault policy allow-tool` for the entry. The same holds for a missing or broken file and for an unknown mode, and the refusal says when the file could not be read. An explicit `enforce`, `audit` or `off` means what it did before.
+- feat(credentials)!: a host the secret does not belong to is refused by default, because `enforce` is the default. That includes a host given to curl, wget, HTTPie or netcat without `http(s)://`, a URL built from an `extra_env` variable, the `verify_url` of the verify and export tools, and the `url` of `export_key_to_mcp_config` unless it is on this machine. The check on `verify_url` and `url` now comes before the key is sent.
+- feat(cmd)!: `run_with_credential` starts the program directly instead of through `/bin/sh` or `cmd.exe`. It expands globs, a leading `~`, `NAME=value` prefixes, and `$NAME` for the injected variable and the `extra_env` keys itself, so `twine upload dist/*` and `curl -H "Authorization: Bearer $GITHUB_TOKEN" ...` keep working. A pipe, `&&`, `;`, a redirect, `$(...)`, `sh -c` or a variable the call does not set is refused before the secret is decrypted, with advice on how to write it, unless a human turned `allow_shell` on.
+- feat(export)!: `env_path` and `config_path` must name the agent host's own file or one listed in `export_paths`. The check comes before the key is decrypted.
+
+### Fixed
+
+- fix(cmd): a value that `$NAME` fills in is always one argument. Through a shell, an unquoted value with a space or a `*` was split or expanded.
+- fix(cmd): the list of psamvault commands that print a secret is checked after expansion, and for each command of a line when `allow_shell` is on. `true && pv get x` got past it before.
+- fix(cmd): a `NAME=value` prefix can no longer clear `PSAMVAULT_AGENT`.
+- fix(cmd): on Windows, an argument with a character `cmd.exe` acts on is refused when the program is a batch file such as `npm.cmd`.
+
+### Tests
+
+- test(cmd): each documented command gives a stub program the same arguments and environment as `/bin/sh` did.
+
 ## 0.6.0
 
 ### Upgrade notes

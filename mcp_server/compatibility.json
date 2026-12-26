@@ -9,6 +9,30 @@
   },
   "releases": [
     {
+      "mcp": "0.7.0",
+      "skill": "1.9.1",
+      "breaking": true,
+      "added": [],
+      "removed": [],
+      "notes": "BREAKING: refuses the calls 0.6.0 warned about. With mcp_use not set, only use_credential, browser_login and verify_api_key may use a secret; a human lists run_with_credential and the export tools per entry with `psamvault policy allow-tool`. A host the secret does not belong to is refused until `psamvault policy allow-host`, including one given to curl, wget, HTTPie or netcat without http(s)://, a verify_url, and an MCP server url. An export writes only the agent host's own file or one listed with `psamvault policy allow-path`. run_with_credential starts programs without a shell: globs, a leading ~, NAME=value prefixes and $NAME for a variable the call sets still work, and a pipe, &&, a redirect or $(...) is refused unless a human runs `psamvault policy allow-shell on`. `psamvault policy mcp-use audit` keeps the old behaviour for everything but the shell. allow-path and allow-shell need psamvault 0.8.2 or later. The 14 tools are unchanged.",
+      "tools": [
+        "browser_login",
+        "check_credential_exists",
+        "export_key_to_env_file",
+        "export_key_to_mcp_config",
+        "generate_and_store_password",
+        "get_username_for_site",
+        "get_version",
+        "list_api_keys",
+        "list_vault_sites",
+        "run_with_credential",
+        "scan_and_protect",
+        "search_vault_tools",
+        "use_credential",
+        "verify_api_key"
+      ]
+    },
+    {
       "mcp": "0.6.0",
       "skill": "1.9.1",
       "breaking": false,

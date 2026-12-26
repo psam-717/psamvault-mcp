@@ -32,10 +32,9 @@ GATED = (
 )
 
 NOTICE = (
-    "mcp_use is not set, so it defaults to audit; "
-    "psamvault-mcp 0.7.0 will default to enforce, and allow only "
-    "use_credential, browser_login and verify_api_key until you list another tool; "
-    "run `psamvault policy mcp-use audit` to keep audit explicitly, or `enforce` to opt in now"
+    "mcp_use is not set, so only use_credential, browser_login and verify_api_key "
+    "may use a secret; list another tool for one entry with "
+    "`psamvault policy allow-tool <entry> <tool>`, or run `psamvault policy mcp-use audit` to allow every tool"
 )
 
 
@@ -108,7 +107,7 @@ async def _call(name: str, arguments: dict) -> dict:
 
 async def test_get_version_reports_the_absent_default_notice(clean_policy):
     payload = json.loads((await handle_call_tool("get_version", {}))[0].text)
-    assert payload["mcp_use"]["mode"] == "audit"
+    assert payload["mcp_use"]["mode"] == "enforce"
     assert payload["mcp_use"]["notice"] == NOTICE
     assert _rows() == []
 
@@ -123,13 +122,13 @@ async def test_get_version_omits_the_notice_when_audit_is_explicit(clean_policy)
 async def test_get_version_names_an_unknown_mode_without_the_flip_notice(clean_policy):
     _write_policy({"mcp_use": "enforced"})
     payload = json.loads((await handle_call_tool("get_version", {}))[0].text)
-    assert payload["mcp_use"]["mode"] == "audit"
+    assert payload["mcp_use"]["mode"] == "enforce"
     assert payload["mcp_use"]["notice"] is None
     assert any("enforced" in warning for warning in payload["mcp_use"]["warnings"])
 
 
-async def test_a_broken_policy_file_is_audit_and_does_not_refuse(mock_tool_deps, httpx_mock: HTTPXMock, clean_policy):
-    """A typo must not turn into enforce. The file is not rewritten."""
+async def test_a_broken_policy_file_keeps_the_starter_tools(mock_tool_deps, httpx_mock: HTTPXMock, clean_policy):
+    """A typo leaves the starter tools working. The file is not rewritten."""
     target = _write_policy("{not json")
     before = target.read_bytes()
     _mock_own_site(httpx_mock)
@@ -142,8 +141,8 @@ async def test_a_broken_policy_file_is_audit_and_does_not_refuse(mock_tool_deps,
     assert target.read_bytes() == before
     assert len(_rows()) == 1
     assert _rows()[0]["decision"] == "allow"
-    assert _rows()[0]["reason"] == "not-listed"
-    assert _rows()[0]["mcp_use"] == "audit"
+    assert _rows()[0]["reason"] == "starter"
+    assert _rows()[0]["mcp_use"] == "enforce"
     assert _rows()[0]["ask"] is False
 
 
@@ -245,6 +244,7 @@ async def test_every_gated_tool_stops_before_the_vek(mock_tool_deps, monkeypatch
 async def test_audit_mode_allows_an_unlisted_tool_and_writes_one_row(
     mock_tool_deps, httpx_mock: HTTPXMock, clean_policy
 ):
+    _write_policy({"mcp_use": "audit"})
     _mock_own_site(httpx_mock)
     result = await tools.use_credential(
         "leakcheck.example",

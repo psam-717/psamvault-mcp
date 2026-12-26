@@ -24,7 +24,7 @@ This includes trigger phrases like "log into", "log in to", "sign into",
 ### STOP on an MCP-use refusal
 `use_credential`, `run_with_credential`, `browser_login`, `export_key_to_mcp_config`,
 `export_key_to_env_file`, and `verify_api_key` check `mcp_use` before decryption.
-`audit` (the default when the key is absent) records and allows, and does not ask.
+With no mode set, only `use_credential`, `browser_login` and `verify_api_key` may use a secret without being listed. `audit` records and allows, and does not ask.
 `enforce` refuses a tool that is not listed, and asks only when `ask_each_time` is true.
 `off` records and does not consult the list. If the result starts with `STOP`, stop.
 Tell the human the command it names (`psamvault policy allow-tool <entry> <tool>` when
@@ -40,9 +40,8 @@ vault (site password) entries if no API key is found. A site password belongs on
 the registrable domain of its site name or login URL, and on subdomains of that
 domain. An API key belongs on hosts its service already names (a bundled verify
 recipe, or a hostname in the service, the service hint, or the key name), or on
-a host a human has listed for the entry. Do not send a secret anywhere else. For
-any other host, `mcp_use` `enforce` refuses the call; every other mode,
-including the default, makes it and adds a `warning` to the result. A redirect
+a host a human has listed for the entry. Do not send a secret anywhere else. Any other host is refused, unless `mcp_use` is `audit` or `off`:
+then the call is made and the result has a `warning`. A redirect
 never carries the secret to another site that is not listed. `target_url` must be an absolute http
 or https URL. Loopback and private addresses stay blocked.
 
@@ -53,7 +52,7 @@ back.
 
 The credential value is not a result field. The response body and headers are
 scrubbed of the secret and its common encodings. Scrubbing is defence in depth.
-The host check is the boundary under `enforce`.
+The host check is the boundary.
 
 Supported injection modes:
 - `bearer_token` — Authorization: Bearer <key> (default)
@@ -74,8 +73,8 @@ If you are unsure whether a credential exists, call `check_credential_exists`.
 - `browser_login` fills credentials inside a browser — you never see them.
 - `use_credential` injects a credential into an HTTP request to that entry's own
   site or the key's service, and returns the response after scrubbing the secret
-  out of the body and headers. Any other host adds a `warning`, or is refused
-  under `enforce`.
+  out of the body and headers. Any other host is refused, or adds a
+  `warning` when `mcp_use` is `audit`.
 - `run_with_credential` injects a credential into a CLI subprocess. `http(s)` URLs
   in the command follow the same host rule. Stdout and stderr are scrubbed of the
   raw value, the reversed text, and the common encodings. That scrub is defence

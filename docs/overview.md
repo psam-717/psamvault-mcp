@@ -23,7 +23,7 @@ psamvault-mcp inverts that. The credential is decrypted locally by the MCP serve
 a subprocess, an HTTP request, or a browser login. A stored secret belongs on that entry's own site
 or the API key's service, or a host a human has allowed. Another host gets a warning, or is refused
 when `mcp_use` is `enforce`. The response or command output is then scrubbed of the secret and its
-common encodings. The host check is the boundary under `enforce`. Scrubbing is defence in depth, not
+common encodings. The host check is the boundary. Scrubbing is defence in depth, not
 a promise that no encoding can ever come back.
 
 ## How it works
@@ -38,8 +38,8 @@ The credential value is not a tool result. Concretely:
 - `browser_login` fills credentials inside a browser — you never see them.
 - `use_credential` injects a credential into an HTTP request to that entry's own site or the API
   key's service, and returns the response after scrubbing the secret out of the body and headers. A
-  request to any other host gets a warning, or is refused under `enforce`. The host check is the
-  boundary under `enforce`; the scrub is defence in depth.
+  request to any other host is refused, or gets a warning when `mcp_use` is `audit`. The host check
+  is the boundary; the scrub is defence in depth.
 - `get_username_for_site` only returns the username, never the password.
 - `list_vault_sites` only returns site names and username hints.
 - `export_key_to_mcp_config` writes the key into an agent MCP config file — only a summary (paths,
@@ -64,7 +64,7 @@ secret (`audit` records and allows, `enforce` requires `allow_tools` and may ask
 consult the list). On an allow, psamvault decrypts the credential locally and checks the host: it
 should go to that entry's own site (a site password: the registrable domain and its subdomains),
 to the API key's service hosts, or to a host a human has listed for the entry in
-`~/.psamvault/policy.json`. Under `enforce` anything else is refused. In the other modes the request
+`~/.psamvault/policy.json`. Anything else is refused, unless `mcp_use` is `audit` or `off`: then the request
 is made and the result says which command allows the host. A redirect never carries
 the secret to another site that is not listed. The response comes back with the secret scrubbed out. Supported injection modes:
 `bearer_token` (`Authorization: Bearer ***`), `api_key_header` (`<header_name>: <value>`), and
