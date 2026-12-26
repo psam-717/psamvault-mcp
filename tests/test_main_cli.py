@@ -12,6 +12,8 @@ Two contracts live here, and both are easy to break silently:
   offers `doctor --fix` first and a command the flag gate accepts.
 """
 
+import os
+import subprocess
 import sys
 
 import pytest
@@ -78,3 +80,12 @@ class TestHalfLinkedRecoveryHint:
         assert rc == 2
         assert "doctor --fix" in err
         assert "compat --check" in err, "point at the surface that prints the exact command"
+
+
+def test_a_captured_subcommand_prints_symbols_cp1252_does_not_have():
+    # Captured output on Windows is cp1252, which has no "↔".
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    code = "import sys; from mcp_server.main import main; sys.argv = ['psamvault-mcp', 'compat', '--help']; main()"
+    result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert "↔" in result.stdout.decode("utf-8")

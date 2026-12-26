@@ -101,4 +101,4 @@ jobs:
       - name: The release calls, with real npm and twine
         run: >
           python -u -m pytest tests/test_release_calls.py tests/test_run_without_shell_windows.py
-          tests/test_command_line.py -v -rs --timeout=300 --timeout-method=thread
+          tests/test_command_line.py tests/test_main_cli.py -v -rs --timeout=300 --timeout-method=thread

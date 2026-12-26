@@ -1376,6 +1376,11 @@ def _run_subcommand(name: str, argv: list[str]) -> int:
     """Run a maintenance subcommand. Imports lazily so the stdio server path stays lean."""
     import sys as _sys
 
+    # On Windows, captured output uses the locale's encoding, which has no "↔" or "✗".
+    for stream in (_sys.stdout, _sys.stderr):
+        if hasattr(stream, "reconfigure") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")
+
     try:
         if name == "compat":
             from mcp_server.compat import main as sub_main
