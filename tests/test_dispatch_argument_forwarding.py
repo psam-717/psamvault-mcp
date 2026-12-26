@@ -59,7 +59,7 @@ class TestScanAndProtectForwarding:
         declared = set()
         for tool in server.TOOL_DEFINITIONS:
             if tool.name == "scan_and_protect":
-                declared = set(tool.inputSchema.get("properties", {}))
+                declared = set(tool.input_schema.get("properties", {}))
         assert declared, "scan_and_protect not found in TOOL_DEFINITIONS"
         spy = _spy()
         payload = {key: ("x" if key != "patterns" else ["X"]) for key in declared}
