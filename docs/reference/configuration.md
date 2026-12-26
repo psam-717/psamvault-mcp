@@ -388,8 +388,8 @@ The server and its usage skill are a **pinned pair**, and the pairing ships *ins
 | `notes` | A one-line summary of the release. |
 | `tools` | The release's tool **fingerprint** — the sorted list of tool names. |
 
-The newest entry in the contract is **0.7.0** (skill floor 1.9.1, **breaking**). The 14 tools are the
-same, and some calls that worked before are refused until a human allows them. The
+The newest entry in the contract is **0.7.1** (skill floor 1.9.1, not breaking). The 14 tools are the
+same as in 0.7.0, which was breaking: some calls that worked before are refused until a human allows them. The
 skill floor is still 1.9.1, because the private skill does not document the 0.5.6 tool yet; the public
 usage skill in this repository is 1.11.0. Older entries are kept, so an
 install can be told what it is missing without reaching the network. The contract's own schema, skill repo/path, and

@@ -324,9 +324,14 @@ def _venv_line(report: dict) -> str:
     return f"{len(holders)} process(es) holding it: {named}"
 
 
+def _is_server(holder: dict) -> bool:
+    """``python -c "from mcp_server.main ..."``, or the ``psamvault-mcp`` launcher with no arguments."""
+    line = (holder.get("cmdline") or "").rstrip().rstrip('"')
+    return "mcp_server.main" in line or line.endswith(("psamvault-mcp", "psamvault-mcp.exe"))
+
+
 def _holder_kind(holder: dict) -> str:
-    line = holder.get("cmdline") or ""
-    if "mcp_server.main" in line:
+    if _is_server(holder):
         return "a running MCP server"
     return "an unrelated process carrying the venv path"
 
@@ -339,10 +344,11 @@ def _holder_advice(holders: list) -> str:
     to repair — and it never mentioned the desktop app, whose every open session holds an MCP server
     and which respawns one the moment you kill it.
     """
-    if any("mcp_server.main" in (h.get("cmdline") or "") for h in holders):
+    if any(_is_server(h) for h in holders):
         return (
-            "held by running MCP servers: stop the gateways (`hermes gateway stop --all`) and QUIT the "
-            "Hermes desktop app — each open session holds one, and killing the process alone just makes "
+            "held by running MCP servers, one for each open agent session: close those sessions, or turn "
+            "the psamvault MCP server off in the agent's settings. For Hermes, stop the gateways "
+            "(`hermes gateway stop --all`) and QUIT the desktop app — killing the process alone just makes "
             "the app spawn a new one"
         )
     if holders:

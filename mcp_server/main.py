@@ -52,7 +52,7 @@ from mcp_server.session import (
     user_facing_keyring_error,
 )
 
-from mcp_server import access_commands, tools
+from mcp_server import access_commands, compat, running, tools
 from mcp_server.mcp_gate import AskRequired
 from mcp_server.mcp_use import TOOLS as _GATED_TOOLS
 
@@ -94,6 +94,7 @@ _SERVER_INSTRUCTIONS = (
         "If the result starts with STOP, stop. Tell the human the command in the error. "
         "Do not edit policy.json, do not run psamvault, and do not try another tool to get the secret. "
         "get_version reports the mode and, when mcp_use is absent, a notice that says which tools that allows. "
+        "If it says restart_required, tell the user what its warning says. "
         "A warning on any result means the user has something to decide, such as a host nobody has listed: "
         "tell them what it says and do not run the command yourself.\n\n"
 
@@ -132,6 +133,12 @@ try:
 except importlib.metadata.PackageNotFoundError:
     _VERSION = "unknown"
 
+# Read once, with the code it describes: an upgrade replaces the file under a running server.
+try:
+    _CONTRACT: dict | None = compat.load_contract()
+except Exception:  # get_version reports why; the server still starts
+    _CONTRACT = None
+
 # ── Tool registry used by search_vault_tools ──────────────────────────────────
 # Each entry is a one-line description string.
 # Kept here so it stays in sync with TOOL_DEFINITIONS below.
@@ -160,7 +167,8 @@ _TOOL_REGISTRY: dict[str, str] = {
     "get_version": (
         "Return the installed psamvault-mcp version and the mcp_use mode. "
         "When the key is absent, mcp_use.notice says which tools may use a secret. "
-        "That notice is only on this result, not on other tool results."
+        "That notice is only on this result, not on other tool results. "
+        "restart_required means another version was installed while this session runs: tell the user."
     ),
 
     # ── Site Authentication ────────────────────────────────────────────
@@ -963,6 +971,11 @@ def _version_payload() -> dict:
     pair, and whether a breaking release is pending.
     """
     payload: dict = {"version": _VERSION}
+    installed = running.replaced_by(_VERSION)
+    if installed:
+        payload["installed_version"] = installed
+        payload["restart_required"] = True
+        payload["warning"] = running.message(_VERSION, installed)
     try:
         from mcp_server.policy import mode_status
 
@@ -974,9 +987,7 @@ def _version_payload() -> dict:
             "warnings": [f"{type(exc).__name__}: {exc}"],
         }
     try:
-        from mcp_server import compat
-
-        contract = compat.load_contract()
+        contract = _CONTRACT or compat.load_contract()
         latest = compat.latest_release(contract)
         tools = sorted(tool.name for tool in TOOL_DEFINITIONS)
         # Same fingerprint-aware logic as compat.check(): a git/pre-release install can carry an older
@@ -1238,6 +1249,20 @@ async def _sdk_list_tools(
     return ListToolsResult(tools=await handle_list_tools())
 
 
+_RESTART_NOTICE_FOR: set[str] = set()
+
+
+def _restart_notice(tool: str) -> list[TextContent]:
+    """One extra block, once for each version installed under this server."""
+    installed = running.replaced_by(_VERSION)
+    if installed is None or installed in _RESTART_NOTICE_FOR:
+        return []
+    _RESTART_NOTICE_FOR.add(installed)
+    if tool == "get_version":  # its own result says so every time
+        return []
+    return [TextContent(type="text", text=json.dumps({"warning": running.message(_VERSION, installed)}))]
+
+
 async def _sdk_call_tool(
     ctx: ServerRequestContext[Any],
     params: CallToolRequestParams,
@@ -1297,7 +1322,7 @@ async def _sdk_call_tool(
                 },
                 request_state=request_token,
             )
-        return CallToolResult(content=blocks)
+        return CallToolResult(content=[*blocks, *_restart_notice(params.name)])
     finally:
         _MODERN_ASK_REPLY.reset(reply_token)
         _CURRENT_REQUEST_CONTEXT.reset(token)
@@ -1436,6 +1461,7 @@ def main() -> None:
         return
 
     logger.info("MCP server starting")
+    running.load_all()
 
     # After --version / --help, so those smoke tests never touch the keychain.
     # A failure is a warning, not a crash: the server still starts, and vault tools

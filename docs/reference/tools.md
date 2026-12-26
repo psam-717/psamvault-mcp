@@ -100,7 +100,19 @@ The full file shape, the audit row, and the human commands are in
 
 **Parameters.** None.
 
-**Returns.** A dict with `version`, plus a `compatibility` block:
+**Returns.** A dict with `version`, the version that is running. When another version was installed while
+this session runs, it also has:
+
+| Field | Meaning |
+|---|---|
+| `installed_version` | The version on disk now. |
+| `restart_required` | `true`. Only a new server process runs the installed version. |
+| `warning` | What to tell the user: start a new agent session, or turn the psamvault MCP server off and on in the agent's settings. |
+
+These three are absent when the versions match. The next result of any other tool carries the same `warning`
+once for each installed version, as a second text block after the result.
+
+Plus a `compatibility` block, which describes the running version:
 
 | Field | Meaning |
 |---|---|
