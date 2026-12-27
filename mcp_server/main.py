@@ -52,7 +52,7 @@ from mcp_server.session import (
     user_facing_keyring_error,
 )
 
-from mcp_server import access_commands, compat, running, tools
+from mcp_server import access_commands, compat, presence, running, tools
 from mcp_server.mcp_gate import AskRequired
 from mcp_server.mcp_use import TOOLS as _GATED_TOOLS
 
@@ -1246,6 +1246,7 @@ async def _sdk_list_tools(
     ctx: ServerRequestContext[Any],
     params: PaginatedRequestParams | None,
 ) -> ListToolsResult:
+    presence.client(ctx)
     return ListToolsResult(tools=await handle_list_tools())
 
 
@@ -1267,6 +1268,7 @@ async def _sdk_call_tool(
     ctx: ServerRequestContext[Any],
     params: CallToolRequestParams,
 ) -> CallToolResult | InputRequiredResult:
+    presence.client(ctx)
     arguments = params.arguments or {}
     validation_error = _validate_tool_arguments(params.name, arguments)
     if validation_error is not None:
@@ -1338,6 +1340,7 @@ server = Server(
 
 
 async def _run_server() -> None:
+    presence.start(_VERSION)
     async with stdio_server() as (read_stream, write_stream):
         try:
             await server.run(
@@ -1346,6 +1349,7 @@ async def _run_server() -> None:
                 server.create_initialization_options(),
             )
         finally:
+            presence.end()
             await tools.close_all_browsers()
 
 
