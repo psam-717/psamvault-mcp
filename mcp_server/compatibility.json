@@ -9,6 +9,30 @@
   },
   "releases": [
     {
+      "mcp": "0.7.1",
+      "skill": "1.9.1",
+      "breaking": false,
+      "added": [],
+      "removed": [],
+      "notes": "get_version says when another version was installed while the server runs (installed_version, restart_required, warning), and the next result of any other tool says it once. The compatibility block describes the running release. A running server no longer loads files of a newer install. The 14 tools are unchanged.",
+      "tools": [
+        "browser_login",
+        "check_credential_exists",
+        "export_key_to_env_file",
+        "export_key_to_mcp_config",
+        "generate_and_store_password",
+        "get_username_for_site",
+        "get_version",
+        "list_api_keys",
+        "list_vault_sites",
+        "run_with_credential",
+        "scan_and_protect",
+        "search_vault_tools",
+        "use_credential",
+        "verify_api_key"
+      ]
+    },
+    {
       "mcp": "0.7.0",
       "skill": "1.9.1",
       "breaking": true,

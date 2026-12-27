@@ -19,7 +19,7 @@ Guides for fixing **psamvault-mcp** install and runtime issues (especially for A
 
 - **[MCP-INSTALL-AND-CONNECT.md](./MCP-INSTALL-AND-CONNECT.md)** — the goal state for a healthy
   setup, the mandatory rules while installing, per-host config blocks (JSON clients, Grok Build,
-  Hermes), how to reload each host, the failure modes agents actually hit (A–F, from a missing
+  Hermes), how to reload each host, the failure modes agents actually hit (A–I, from a missing
   executable to treating a bare stdio launch as a hang), the decision tree, and quick verification
   commands.
 - **[PYTHONPATH-CONFLICT.md](./PYTHONPATH-CONFLICT.md)** — the root-cause chain for

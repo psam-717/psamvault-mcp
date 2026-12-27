@@ -182,6 +182,7 @@ Editing config **does not** always inject tools into an already-running agent se
 | Hermes | Restart/reload gateway or session |
 | Claude Desktop | Fully quit and reopen |
 | Goose | Reload extensions / restart session |
+| OpenCode | Deactivate and activate psamvault in the MCP list, or start a new session |
 
 Then verify:
 
@@ -368,6 +369,16 @@ Unlocking the keyring does not turn that refusal into an allow.
 is optional. A skill file that is present but below the floor is still drift. `--sync-skill` only
 works from a local checkout you already have; without one it points at
 [docs/skills/](../skills/README.md) in this repository.
+
+### I. `get_version` still shows the old version after an upgrade
+
+**Symptom:** The upgrade worked, and `get_version` in an open session reports the old `version`. From 0.7.1 it
+also returns `installed_version` and `restart_required: true`.
+
+**Cause:** The host starts the server once per session. An upgrade replaces the files, not the running process.
+
+**Fix:** Start a new agent session, or turn the psamvault MCP server off and on in the host (see the table in
+step 5). An agent should tell the user this and not stop the process itself.
 
 ---
 

@@ -843,7 +843,14 @@ def main(argv: list[str] | None = None) -> int:
         probe_index=False,
     )
     print(render(after))
-    print("restart the gateway/session so the running server picks up the new version")
+    still_running = install_env.holders()
+    if still_running:
+        print(install_env.describe(still_running))
+    print(
+        f"Sessions that are already open keep running {previous}. Start a new agent session, or turn the "
+        "psamvault MCP server off and on in the agent's settings (Hermes: restart the gateway and the "
+        "desktop app). get_version shows restart_required until then."
+    )
     return after["exit_code"]
 
 
