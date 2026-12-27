@@ -9,6 +9,29 @@ contract calls newest, so the two cannot silently drift apart.
 
 Releases up to and including 0.4.6 predate this file — see the [GitHub releases](https://github.com/psam-717/psamvault-mcp/releases).
 
+## 0.9.1 — 2026-12-27
+
+### Upgrade notes
+
+- **`browser_login` types only on the entry's own site**, its subdomains, and the site of the login URL saved with
+  the entry. If a site signs in on another domain, the call says which address to save.
+- **A site that asks for a code now returns `success: false` with `code_needed: true`.** Before, it was reported as
+  a login.
+
+### Fixed
+
+- fix(browser): a sign-in link could lead to any site, and the password was typed there.
+- fix(browser): a refused password could be reported as a successful login, when the site answered on another address.
+- fix(browser): "Sign in with Google" or a link in the menu could be pressed instead of the form's own button, and be reported as a login.
+- fix(browser): forms on the home page, in a pop-up, a new tab or a frame, and pages that appear slowly or have a cookie notice on top, are found and filled in.
+- fix(browser): the first call after the browser was closed failed.
+- fix(browser): saved browser sessions could be read by other users of the computer.
+- fix(browser): when Playwright's browser is missing, the answer has the command that installs it.
+
+### Tests
+
+- test(browser): signs in to more than 30 small websites in a real browser, on Linux and, in visible windows, on Windows.
+
 ## 0.9.0 — 2026-12-27
 
 ### Upgrade notes

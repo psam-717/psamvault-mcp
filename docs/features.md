@@ -44,11 +44,10 @@ See [`list_vault_sites`](./reference/tools.md#list_vault_sites),
 ### `browser_login`
 
 **What it is.** Opens a visible browser and securely logs into a site using a stored psamvault
-credential. Playwright navigates from the site homepage, finds the sign-in link, and handles the full
-login flow — including multi-step flows (e.g., 'Continue with Email' → email → Next → password →
-submit) — using semantic locators that work with Shadow DOM, React, and Vue apps. It saves the browser
-session after a successful login so it can be reused on subsequent calls, and it detects CAPTCHAs,
-takes a screenshot, and pauses automation so the user can solve them.
+credential. It finds the sign-in form or the link to it, also when the sign-in has several steps, and says
+whether the site accepted it. It types only on the entry's own site or the site of its saved login URL. It
+saves the browser session after a successful login so it can be reused on subsequent calls. A CAPTCHA or a
+code is left to the user, in the open window.
 
 **When to reach for it.** **Always** for login/authenticate requests — "log into", "sign in to",
 "authenticate to", "access my account on", or any request that involves entering credentials for a

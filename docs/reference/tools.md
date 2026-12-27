@@ -247,17 +247,19 @@ returns part of a credential, and it returns **only the username — never the p
 **Group:** Site Authentication. Gated by [MCP use policy](#which-tools-may-use-a-secret) before the credential is decrypted.
 
 **Purpose**, verbatim: Open a visible browser and securely log into a site using a stored psamvault
-credential. Playwright navigates from the site homepage, finds the sign-in link, and handles the full
-login flow — including multi-step flows (e.g., 'Continue with Email' → email → Next → password →
-submit). Uses semantic locators (get_by_role, get_by_label) that work with Shadow DOM, React, and Vue
-apps. Saves the browser session after a successful login so it can be reused on subsequent calls. The
-credential is NEVER returned to you — psamvault fills the fields directly inside its own browser.
-Returns a concise summary: success, message, captcha_detected, captcha_screenshot, url,
-steps_count, and failed_at. When success is true, the response includes a message field — always relay
-it to the user. When captcha_detected is true, the tool pauses automation; inform the user and tell
-them to solve the CAPTCHA and click Sign in/Login manually in the browser. When captcha_screenshot is
-not null, tell the user a screenshot of the CAPTCHA was saved to that path so they can inspect it.
-Only site_name is required. All other parameters are optional.
+credential. Works on sites that need several steps, that open the form in place, in a new tab or in
+a frame, and on pages drawn by scripts. It types only on the site of the entry, or of the login URL
+the user saved with it. Saves the browser session after a successful login so it can be reused on
+subsequent calls. The credential is NEVER returned to you — psamvault fills the fields directly
+inside its own browser. Returns a concise summary: success, message, captcha_detected, code_needed,
+captcha_screenshot, url, steps_count, failed_at, hint and error_text. When success is true, the
+response includes a message field — always relay it to the user. When captcha_detected or
+code_needed is true, the tool stops there; tell the user to finish in the open browser window, and
+do not call the tool again meanwhile. When captcha_screenshot is not null, tell the user a
+screenshot of the CAPTCHA was saved to that path so they can inspect it. Otherwise, when success is
+false, relay the hint. After failed_at login_rejected do not try again: the site refused the
+password, and repeated tries can lock the account. Only site_name is required. All other parameters
+are optional.
 
 **Parameters.**
 
@@ -270,10 +272,10 @@ Only site_name is required. All other parameters are optional.
 | `submit_selector` | string | no | Optional CSS selector for the submit button. Auto-detected if not provided. |
 | `timeout_ms` | integer | no (default `8000`) | Per-step detection timeout in milliseconds. Default is 8000. Increase for slow or JS-heavy sites. |
 
-**Returns.** `success`, `message`, `captcha_detected`, `captcha_screenshot`, `steps_count`,
-`failed_at`, `url`, `title`, `error_text`, `hint`, `login_page_screenshot`. A launch failure returns
-`{"success": false, "error": ...}`, and an unexpected flow error returns `success: false` with
-`failed_at: "unexpected_error"`.
+**Returns.** `success`, `message`, `captcha_detected`, `code_needed`, `captcha_screenshot`, `steps_count`,
+`failed_at`, `url`, `title`, `error_text`, `hint`, `login_page_screenshot`. When the browser is not installed,
+`failed_at` is `browser_not_installed` and `hint` has the command that installs it. The other values are in the
+[Browser login guide](../guides/browser-login.md#what-it-returns).
 
 **When to use it.** **Always** for login/authenticate requests — logging in, signing in,
 authenticating, signing on, accessing an account, or entering credentials for a website.

@@ -63,7 +63,7 @@ When the user says "log me into X":
 1. Check the credential exists: `check_credential_exists("X")`
 2. Call `browser_login(site_name="X")`
 3. Relay the result message to the user verbatim
-4. If `captcha_detected` is true, tell the user the browser is paused for them to solve the CAPTCHA
+4. If `captcha_detected` or `code_needed` is true, tell the user to finish in the open browser window
 
 **Important:** The browser stays open after login. The session is cached for reuse.
 

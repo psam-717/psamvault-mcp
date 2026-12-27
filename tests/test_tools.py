@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from pytest_httpx import HTTPXMock
 
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import sys as _sys
 import os as _os
@@ -279,104 +279,6 @@ class TestGetUsernameForSite:
 
 # ── browser_login ──────────────────────────────────────────────────────────
 
-class _MockPage:
-    """Minimal Playwright Page mock."""
-
-    def __init__(self, start_url="https://github.com"):
-        self._url = start_url
-        self._title = "GitHub"
-
-    @property
-    def url(self) -> str:
-        return self._url
-
-    async def title(self) -> str:
-        return self._title
-
-    async def goto(self, url, **kw):
-        self._url = url
-        return None
-
-    async def wait_for_load_state(self, state, **kw):
-        return None
-
-    async def wait_for_function(self, js, **kw):
-        return None
-
-    async def screenshot(self, **kw):
-        return b"fake-png"
-
-    def locator(self, selector):
-        return self._MockLocator()
-
-    def get_by_role(self, role, name=None):
-        return self._MockLocator()
-
-    def get_by_label(self, text):
-        return self._MockLocator()
-
-    class _MockLocator:
-        """Minimal Playwright Locator mock."""
-
-        def __init__(self, visible=True):
-            self._visible = visible
-            self._value = ""
-            self.first = self
-
-        async def is_visible(self, **kw):
-            return self._visible
-
-        async def wait_for(self, **kw):
-            return None
-
-        async def click(self):
-            return None
-
-        async def fill(self, value):
-            self._value = value
-            return None
-
-        async def clear(self):
-            self._value = ""
-            return None
-
-        async def type(self, value, **kw):
-            self._value = value
-            return None
-
-        async def input_value(self):
-            return self._value
-
-        async def inner_text(self):
-            return ""
-
-
-class _MockContext:
-    """Minimal Playwright BrowserContext mock."""
-
-    async def new_page(self):
-        return _MockPage()
-
-    async def storage_state(self, **kw):
-        return {}
-
-    async def close(self):
-        pass
-
-
-class _MockBrowser:
-    """Minimal Playwright Browser mock."""
-
-    def __init__(self):
-        self.contexts = [_MockContext()]
-
-    async def new_context(self, **kw):
-        return _MockContext()
-
-    async def close(self):
-        self.contexts = []
-
-
 class TestBrowserLogin:
     @pytest.mark.asyncio
     async def test_not_logged_in(self):
@@ -395,21 +297,48 @@ class TestBrowserLogin:
         assert "javascript" in result["error"]
 
     @pytest.mark.asyncio
-    async def test_successful_login(self, mock_tool_deps, monkeypatch):
+    async def test_missing_browser_says_what_to_run(self, mock_tool_deps, monkeypatch):
         monkeypatch.setattr(tools, "is_logged_in", lambda: True)
-
-        mock_browser = _MockBrowser()
-        async def _get_browser_mock():
-            return mock_browser
-        monkeypatch.setattr(tools, "_get_browser", _get_browser_mock)
-
-        async def _decrypt_mock(site):
-            return dict(TEST_CREDS)
-        monkeypatch.setattr(tools, "_decrypt_site_credential", _decrypt_mock)
-
+        monkeypatch.setattr(tools, "_decrypt_site_credential", AsyncMock(return_value=dict(TEST_CREDS)))
+        monkeypatch.setattr(tools, "_get_browser", AsyncMock(side_effect=RuntimeError(
+            "BrowserType.launch: Executable doesn't exist at /x\nPlease run: playwright install")))
         result = await tools.browser_login("github.com")
-        assert isinstance(result, dict)
-        assert "success" in result
+        assert result["failed_at"] == "browser_not_installed"
+        assert "-m playwright install chromium" in result["hint"]
+
+    @pytest.mark.asyncio
+    async def test_a_closed_browser_is_replaced(self, monkeypatch):
+        closed, new = MagicMock(), MagicMock()
+        closed.is_connected.return_value = False
+        new.is_connected.return_value = True
+        playwright = MagicMock()
+        playwright.chromium.launch = AsyncMock(return_value=new)
+        monkeypatch.setattr(tools, "_BROWSER", closed)
+        monkeypatch.setattr(tools, "_PLAYWRIGHT", playwright)
+        assert await tools._get_browser() is new
+        assert await tools._get_browser() is new
+        playwright.chromium.launch.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_a_code_is_left_to_the_person_and_the_session_kept(self, mock_tool_deps, monkeypatch):
+        from mcp_server import browser_login_flow as flow
+
+        browser = MagicMock(contexts=[])
+
+        async def run(**_kwargs):
+            browser.contexts = ["window"]
+            return flow.build_result(success=False, site="github.com", steps=[], code_needed=True)
+
+        finish = AsyncMock(return_value=True)
+        monkeypatch.setattr(tools, "is_logged_in", lambda: True)
+        monkeypatch.setattr(tools, "_decrypt_site_credential", AsyncMock(return_value=dict(TEST_CREDS)))
+        monkeypatch.setattr(tools, "_get_browser", AsyncMock(return_value=browser))
+        monkeypatch.setattr(flow, "run_login_flow", run)
+        monkeypatch.setattr(flow, "finish_by_hand", finish)
+        result = await tools.browser_login("github.com")
+        assert result["code_needed"] is True
+        await asyncio.gather(*tools._FINISHING)
+        finish.assert_awaited_once_with("window", "github.com", 600)
 
     @pytest.mark.asyncio
     async def test_decrypt_failure(self, mock_tool_deps, monkeypatch):
