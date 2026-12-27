@@ -9,6 +9,30 @@
   },
   "releases": [
     {
+      "mcp": "0.9.0",
+      "skill": "1.9.1",
+      "breaking": false,
+      "added": [],
+      "removed": [],
+      "notes": "Each running server keeps one small file in ~/.psamvault/agents with the name its agent gave, versions, process id, start and last check-in times, and whether the vault can be opened. The psamvault dashboard (0.10.1 or later) lists the connected agents from these files. They hold no secret and no entry name, and are deleted after 30 days. The name is only what the agent says it is, and no permission depends on it. The 14 tools are unchanged.",
+      "tools": [
+        "browser_login",
+        "check_credential_exists",
+        "export_key_to_env_file",
+        "export_key_to_mcp_config",
+        "generate_and_store_password",
+        "get_username_for_site",
+        "get_version",
+        "list_api_keys",
+        "list_vault_sites",
+        "run_with_credential",
+        "scan_and_protect",
+        "search_vault_tools",
+        "use_credential",
+        "verify_api_key"
+      ]
+    },
+    {
       "mcp": "0.8.0",
       "skill": "1.9.1",
       "breaking": false,
