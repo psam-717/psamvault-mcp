@@ -49,15 +49,16 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from cryptography.exceptions import InvalidTag
 
-from mcp_server import api_client, command_line, config_targets, destinations, egress, limits
+from mcp_server import api_client, command_line, config_targets, destinations, egress, entries, limits
 from mcp_server import policy as mcp_policy
 from mcp_server.redact import redact_obj, redact_text, redact_url
 from mcp_server import verify as verify_executor
 from mcp_server import verify_recipes
-from mcp_server.crypto import decrypt_credentials, decrypt_api_key
+from mcp_server.entries import API_KEY, VAULT
 from mcp_server.log import get_logger
 from mcp_server.session import (
     get_access_token,
+    get_auth_version,
     get_vek,
     is_logged_in,
     keyring_problem,
@@ -176,12 +177,21 @@ def _entry_names(site_name: str, encrypted_entry: dict) -> list[str]:
     return names
 
 
+def _service_label(encrypted_entry: dict) -> str | None:
+    """The readable service name, for an entry that has none sealed inside. Not for version 2."""
+    return None if entries.is_bound(encrypted_entry) else encrypted_entry.get("service_hint")
+
+
 def _binding_kwargs(
     site_name: str,
     encrypted_entry: dict,
     decrypted: dict,
     entry_type: str,
 ) -> dict:
+    if entries.is_bound(encrypted_entry):
+        # The labels beside the blob are the server's word. The name was checked against the sealed one.
+        resolved = getattr(encrypted_entry, "resolved_name", None)
+        encrypted_entry = {"name": resolved} if resolved else {}
     names = _entry_names(site_name, encrypted_entry)
     if entry_type == "vault":
         candidates = [site_name]
@@ -383,30 +393,34 @@ async def _decrypt_site_credential(site_name: str) -> dict:
     """Fetch the encrypted vault entry and decrypt locally using the VEK."""
     access_token = get_access_token()
     entry = await api_client.get_vault_entry(access_token, site_name)
-    vek = get_vek()
-    return decrypt_credentials(
-        vek=vek,
-        encrypted_blob=entry["encrypted_blob"],
-        iv=entry["iv"],
-    )
+    return entries.open_row(get_vek(), access_token, VAULT, entry, site_name)
 
 
 # ── Tool functions ────────────────────────────────────────────────────────────
 
 
+def _username(vek: bytes, access_token: str, row: dict, asked: str | None = None) -> str | None:
+    """The username inside one site entry. None when there is none, or the entry does not open."""
+    try:
+        return entries.open_row(vek, access_token, VAULT, row, asked).get("username") or None
+    except (entries.EntryMismatch, InvalidTag):
+        return None
+
+
 async def list_vault_sites() -> dict:
-    """List all sites stored in the vault."""
+    """List all sites stored in the vault, with the username read from each encrypted entry."""
     if not is_logged_in():
         return {"error": "Not logged in. Run 'psamvault login' in your terminal first"}
     try:
         access_token = get_access_token()
-        entries = await api_client.list_vault_entries(access_token)
+        rows = await api_client.export_vault_entries(access_token)
+        vek = get_vek()
         return {
             "sites": [
-                {"site_name": e["site_name"], "username_hint": e.get("username_hint")}
-                for e in entries
+                {"site_name": row["site_name"], "username_hint": _username(vek, access_token, row)}
+                for row in rows
             ],
-            "total": len(entries),
+            "total": len(rows),
         }
     except Exception as e:
         return {"error": str(e)}
@@ -415,14 +429,14 @@ async def list_vault_sites() -> dict:
 _UNREADABLE_NOTE = "(could not decrypt)"
 
 
-def _api_key_note(vek: bytes, row: dict) -> str | None:
+def _api_key_note(vek: bytes, access_token: str, row: dict) -> str | None:
     """The note inside one API key entry, without the key if somebody pasted it there.
 
     The server's own ``notes`` field is ignored: it is no longer filled, so that notes stay encrypted.
     """
     try:
-        entry = decrypt_api_key(vek, row["encrypted_blob"], row["iv"])
-    except (InvalidTag, KeyError, ValueError):
+        entry = entries.open_row(vek, access_token, API_KEY, row)
+    except (entries.EntryMismatch, InvalidTag):
         return _UNREADABLE_NOTE
     note, key = entry.get("notes"), entry.get("api_key")
     # Cutting a very short value out of a sentence would point at it instead of hiding it.
@@ -449,12 +463,12 @@ async def list_api_keys(project_name: str | None = None) -> dict:
         return {"error": "Not logged in. Run 'psamvault login' in your terminal first"}
     try:
         access_token = get_access_token()
-        entries = await api_client.export_api_key_entries(access_token)
+        rows = await api_client.export_api_key_entries(access_token)
         vek = get_vek()
 
         # Build the response items
         items = []
-        for e in entries:
+        for e in rows:
             name = e["name"]
             # Check if this key belongs to a project (format: project/.env/KEY)
             parts = name.split("/.env/")
@@ -468,7 +482,7 @@ async def list_api_keys(project_name: str | None = None) -> dict:
             items.append({
                 "name": name,
                 "service_hint": e.get("service_hint"),
-                "notes": _api_key_note(vek, e),
+                "notes": _api_key_note(vek, access_token, e),
                 "created_at": e.get("created_at"),
                 "project": parts[0] if is_project_key else None,
                 "key_name": parts[1] if is_project_key else name,
@@ -499,7 +513,16 @@ async def check_credential_exists(site_name: str) -> dict:
         return {"error": "Not logged in. Run 'psamvault login' in your terminal first."}
     try:
         access_token = get_access_token()
-        return await api_client.check_site_exists(access_token, site_name)
+        found = await api_client.check_site_exists(access_token, site_name)
+        if found.get("exists"):
+            # The server may still have a readable copy of the username. The encrypted one is the right one.
+            found["username_hint"] = None
+            try:
+                row = await api_client.get_vault_entry(access_token, site_name)
+                found["username_hint"] = _username(get_vek(), access_token, row, site_name)
+            except Exception as exc:  # the question was whether it exists, and that is answered
+                logger.warning("check_credential_exists: no username: %s", type(exc).__name__)
+        return found
     except Exception as e:
         return {"error": str(e)}
 
@@ -679,18 +702,10 @@ async def use_credential(
 
         # Decrypt locally
         if entry_type == "api_key":
-            decrypted = decrypt_api_key(
-                vek=vek,
-                encrypted_blob=encrypted_entry["encrypted_blob"],
-                iv=encrypted_entry["iv"],
-            )
+            decrypted = entries.open_row(vek, access_token, API_KEY, encrypted_entry, site_name)
             credential_value = decrypted["api_key"]
         else:
-            decrypted = decrypt_credentials(
-                vek=vek,
-                encrypted_blob=encrypted_entry["encrypted_blob"],
-                iv=encrypted_entry["iv"],
-            )
+            decrypted = entries.open_row(vek, access_token, VAULT, encrypted_entry, site_name)
             credential_value = decrypted["password"]
 
         if entry_type == "vault":
@@ -904,7 +919,6 @@ async def scan_and_protect(
         files_modified, errors.
     """
     from mcp_server.env_scanner import scan_project
-    from mcp_server.crypto import encrypt_api_key
     from mcp_server import api_client as ac
 
     if not is_logged_in():
@@ -964,24 +978,19 @@ async def scan_and_protect(
 
                 # Encrypt the key value
                 service_hint = candidate.get("detected_by", "env_scanner")[:255]
-                encrypted_blob, iv = encrypt_api_key(
-                    vek=vek,
-                    service=service_hint,
-                    api_key=raw_value,
-                    notes=f"Auto-captured from {candidate['file']} at line {candidate['index'] + 1}",
-                )
-
                 # Store in vault via API
                 if project_name:
                     vault_name = f"{project_name}/.env/{candidate['key']}"
                 else:
                     vault_name = f"env/{candidate['file']}/{candidate['key']}"
+                sealed = entries.seal(vek, access_token, get_auth_version(), API_KEY, vault_name, {
+                    "service": service_hint,
+                    "api_key": raw_value,
+                    "notes": f"Auto-captured from {candidate['file']} at line {candidate['index'] + 1}",
+                })
                 await ac.add_api_key_entry(
-                    access_token=access_token,
-                    name=vault_name,
-                    service_hint=service_hint,
-                    encrypted_blob=encrypted_blob,
-                    iv=iv,
+                    access_token=access_token, name=vault_name, service_hint=service_hint, vek=vek,
+                    **sealed,
                 )
 
                 # Replace in .env file
@@ -1127,18 +1136,10 @@ async def run_with_credential(
 
         # Decrypt locally
         if entry_type == "api_key":
-            decrypted = decrypt_api_key(
-                vek=vek,
-                encrypted_blob=encrypted_entry["encrypted_blob"],
-                iv=encrypted_entry["iv"],
-            )
+            decrypted = entries.open_row(vek, access_token, API_KEY, encrypted_entry, site_name)
             credential_value = decrypted["api_key"]
         else:
-            decrypted = decrypt_credentials(
-                vek=vek,
-                encrypted_blob=encrypted_entry["encrypted_blob"],
-                iv=encrypted_entry["iv"],
-            )
+            decrypted = entries.open_row(vek, access_token, VAULT, encrypted_entry, site_name)
             credential_value = decrypted["password"]
 
         if entry_type == "vault":
@@ -1303,11 +1304,7 @@ async def export_key_to_mcp_config(
         access_token = get_access_token()
         vek = get_vek()
         encrypted_entry = await api_client.get_api_key_entry(access_token, key_name)
-        decrypted = decrypt_api_key(
-            vek=vek,
-            encrypted_blob=encrypted_entry["encrypted_blob"],
-            iv=encrypted_entry["iv"],
-        )
+        decrypted = entries.open_row(vek, access_token, API_KEY, encrypted_entry, key_name)
         credential_value = decrypted["api_key"]
     except Exception as exc:
         return {"error": f"Failed to load API key '{key_name}': {exc}"}
@@ -1368,7 +1365,7 @@ async def export_key_to_mcp_config(
     verification: str | None = None
     provider = str(
         decrypted.get("service")
-        or encrypted_entry.get("service_hint")
+        or _service_label(encrypted_entry)
         or server_name
         or ""
     )
@@ -1504,11 +1501,7 @@ async def export_key_to_env_file(
         access_token = get_access_token()
         vek = get_vek()
         encrypted_entry = await api_client.get_api_key_entry(access_token, key_name)
-        decrypted = decrypt_api_key(
-            vek=vek,
-            encrypted_blob=encrypted_entry["encrypted_blob"],
-            iv=encrypted_entry["iv"],
-        )
+        decrypted = entries.open_row(vek, access_token, API_KEY, encrypted_entry, key_name)
         credential_value = decrypted["api_key"]
     except Exception as exc:
         return {"error": f"Failed to load API key '{key_name}': {exc}"}
@@ -1536,7 +1529,7 @@ async def export_key_to_env_file(
     verification: str | None = None
     provider = str(
         decrypted.get("service")
-        or encrypted_entry.get("service_hint")
+        or _service_label(encrypted_entry)
         or agent
         or ""
     )
@@ -1632,18 +1625,14 @@ async def verify_api_key(
         access_token = get_access_token()
         vek = get_vek()
         encrypted_entry = await api_client.get_api_key_entry(access_token, key_name)
-        decrypted = decrypt_api_key(
-            vek=vek,
-            encrypted_blob=encrypted_entry["encrypted_blob"],
-            iv=encrypted_entry["iv"],
-        )
+        decrypted = entries.open_row(vek, access_token, API_KEY, encrypted_entry, key_name)
         credential_value = decrypted["api_key"]
     except Exception as exc:
         return {"error": f"Failed to load API key '{key_name}': {exc}"}
 
     provider = str(
         decrypted.get("service")
-        or encrypted_entry.get("service_hint")
+        or _service_label(encrypted_entry)
         or ""
     )
     recipe = verify_recipes.get_verify_recipe(provider)
@@ -1780,7 +1769,6 @@ async def generate_and_store_password(
     are accepted and before the password is generated.
     """
     from mcp_server.api_client import VaultConflictError
-    from mcp_server.crypto import encrypt_credentials
     from mcp_server.password_gen import (
         DEFAULT_LENGTH,
         class_flag_problem,
@@ -1834,18 +1822,12 @@ async def generate_and_store_password(
             return _conflict(site_name)
 
         password = generate_password(chosen, **flags)
-        encrypted_blob, iv = encrypt_credentials(
-            vek,
-            username=stored_username,
-            password=password,
-            notes=stored_notes,
+        sealed = entries.seal(
+            vek, access_token, get_auth_version(), VAULT, site_name,
+            {"username": stored_username, "password": password, "notes": stored_notes},
         )
         await api_client.add_vault_entry(
-            access_token=access_token,
-            site_name=site_name,
-            encrypted_blob=encrypted_blob,
-            iv=iv,
-            username_hint=stored_username or None,
+            access_token=access_token, site_name=site_name, vek=vek, **sealed
         )
     except VaultConflictError:
         return _conflict(site_name)

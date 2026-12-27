@@ -23,6 +23,9 @@ _SESSION_KEYS = [
     "session.vek_iv",
 ]
 
+# Missing in a session saved by a psamvault before 0.9, so it is not one of the required keys.
+_VERSION_KEY = "session.auth_version"
+
 SESSION_FILE = Path.home() / ".psamvault" / "session.json"
 CONFIG_FILE = Path.home() / ".psamvault" / "config.env"
 
@@ -591,6 +594,11 @@ def get_vek() -> bytes:
     return bytes.fromhex(vek_hex)
 
 
+def get_auth_version() -> int:
+    """The encryption version of the account. A session from a psamvault before 0.9 does not say."""
+    return int(_keyring_get(_VERSION_KEY) or 1)
+
+
 def get_refresh_token() -> str:
     """Return the current refresh token from the keychain."""
     return _get_keychain("session.refresh_token")
@@ -628,7 +636,7 @@ def clear_session() -> None:
     A locked keyring leaves the marker in place: deleting it would drop the
     only sign that a session exists, and the delete itself would prompt.
     """
-    for key in _SESSION_KEYS:
+    for key in (*_SESSION_KEYS, _VERSION_KEY):
         if not _keyring_delete(key):
             return
     if SESSION_FILE.exists():

@@ -31,7 +31,7 @@ a promise that no encoding can ever come back.
 All sensitive session values (VEK, tokens, kdf_salt) are stored in the OS keychain (macOS Keychain,
 Windows Credential Manager, Linux Secret Service) by the psamvault CLI at login time. The MCP server
 reads the VEK from the keychain on every credential access — no key derivation happens in the server.
-The CLI did all the derivation work (HMAC → PBKDF2 → AES-GCM-decrypt → VEK) at login time.
+The CLI did all the derivation work at login time.
 
 The credential value is not a tool result. Concretely:
 

@@ -1,0 +1,67 @@
+{
+  "about": "Shared by psamvault-cli and psamvault-mcp. Computed apart from the code it checks. Change it in both or in neither.",
+  "pepper": "5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f",
+  "kdf_salt": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "vek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "login": {
+    "password": "Correct-Horse-1 ñ",
+    "wrap": "866d051172f207fcf09f35177f33ec529184df97d7a39ceb8da500c646ba27f8",
+    "auth": "6cd9244c944acd157dfdeae1903696b53903603d56f9685b4d81cba1a9a19948"
+  },
+  "backup": {
+    "passphrase": "a long backup passphrase",
+    "wrap": "3f652cb35fd133191cd1aeea78aed5b100ad42c038ad78c93cc7592df5c4c422",
+    "auth": "23f24d6424e561a34ff36d006dc82dfa1a8e9b1eed8b86fe93f220037f633fc1"
+  },
+  "code": {
+    "code": "K7QM-2XBT-3ABC-DEFG-HIJK-LMNO-PQ",
+    "wrap": "db25a433a601e87202c6736ff89767f8273d09f6e8e4988cb30e36f28a221960",
+    "auth": "8405d95837ecf1ee7caa13741c086786ee49c9843e2ccfa77bede334521e5201"
+  },
+  "wrapped_vek": {
+    "wrap": "866d051172f207fcf09f35177f33ec529184df97d7a39ceb8da500c646ba27f8",
+    "iv": "101112131415161718191a1b",
+    "wrapped": "208571478a81d68032415c53b751249f7a76188775641fe1b2957a0cb2b3fae947c72f6d27c3c872047ab53a56ade509"
+  },
+  "entries": [
+    {
+      "kind": "vault",
+      "user_id": "6b0c9d5e-0d59-4a53-8a0e-1f0b6d3a9c11",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "github.com",
+      "data": {
+        "username": "alice",
+        "password": "hunter2",
+        "notes": "a note",
+        "login_url": "https://github.com/login"
+      },
+      "iv": "010101010101010101010101",
+      "encrypted_blob": "0ce190460df70607b9314522384533b4a20deaf9bda334ac92a8749bf27b9a1396f6402793f82e562a10d5f31287e01fff803b2f74dfa378dd184b4aa200a7ff28032fdfec4b96189751626c08c94dc288d1f3aa48e03a4c9928aedbd7413ff0bea650f7c7ccb384dbda9aa1206917291672ec90a03a1a10cc1f8fbf526898ae040fc13943daec0d844a688cf9a5"
+    },
+    {
+      "kind": "api_key",
+      "user_id": "6b0c9d5e-0d59-4a53-8a0e-1f0b6d3a9c11",
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "openai",
+      "data": {
+        "service": "OpenAI",
+        "api_key": "sk-test-1",
+        "notes": ""
+      },
+      "iv": "020202020202020202020202",
+      "encrypted_blob": "e00a6adecbaf5838aea798d81136aa7672a8e64eb8745a9032378e6812126bf8f0daab09324296abad47b393c6d86cf61dad69ee6493f8462efe6a9073780331fef9734f505a3aff8bd42fba0a16351d3369b2f4225d575ecc42a3f9"
+    },
+    {
+      "kind": "note",
+      "user_id": "6b0c9d5e-0d59-4a53-8a0e-1f0b6d3a9c11",
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "deploy",
+      "data": {
+        "content": "línea uno",
+        "category": "ops"
+      },
+      "iv": "030303030303030303030303",
+      "encrypted_blob": "95695fb965e63778aa7f3c5eefc608722a669394b49d5d91f7d3293f28028b31fa7759b9caf50ec7728b66611b381f36d3f419cdc6c764901edf2874f783932365b74314c8a279fb9031e277fcaac6183470"
+    }
+  ]
+}
