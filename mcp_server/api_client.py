@@ -3,6 +3,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from mcp_server import presence
 from mcp_server.session import get_refresh_token, get_vek, update_tokens
 
 _BASE_URL_RAW = os.getenv("PSAMVAULT_API_URL", "https://psam-vault-backend.onrender.com")
@@ -82,6 +83,8 @@ async def _refresh_and_retry(retry_fn, sealed_with: bytes | None = None):
     except (VaultConflictError, VaultKeyReplacedError):
         raise
     except Exception as e:
+        if str(e).startswith("psamvault API error 401"):  # not when the server could not be reached
+            presence.login_refused(get_refresh_token())
         raise RuntimeError(
             "Session expired. Run  psamvault login  in your terminal to re-authenticate."
         ) from e

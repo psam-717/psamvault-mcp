@@ -9,6 +9,23 @@ contract calls newest, so the two cannot silently drift apart.
 
 Releases up to and including 0.4.6 predate this file — see the [GitHub releases](https://github.com/psam-717/psamvault-mcp/releases).
 
+## 0.9.0 — 2026-12-27
+
+### Upgrade notes
+
+- **Start a new session of each agent after the upgrade.** An open session keeps running the old version, and
+  the dashboard can't list it.
+- **The dashboard's Connected agents page comes with psamvault 0.10.1.** An older psamvault ignores the new
+  files. This release works with either.
+
+### Added
+
+- feat(presence): each running server keeps a small file in `~/.psamvault/agents`, so the psamvault dashboard can list the connected agents and say whether each one is working. The file has the name the agent gave, versions, the process id, start and last check-in times, and whether the vault can be opened. It never has a secret or an entry name, and it is deleted after 30 days. The name is only what the agent says it is, and no permission depends on it.
+
+### Tests
+
+- test(presence): the file over a real stdio session, a closed connection, an expired login and a locked keyring.
+
 ## 0.8.0 — 2026-12-27
 
 ### Upgrade notes

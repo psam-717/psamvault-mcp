@@ -289,8 +289,8 @@ A `run_with_credential` row also has `program`, the name of the program without 
 
 ## Where vault state lives
 
-The server itself stores **no credentials**. All state is written and owned by the psamvault CLI, and
-the server reads it:
+The server itself stores **no credentials**. The psamvault CLI writes and owns this state, and the
+server reads it. The server writes only the audit rows and its own file in `agents/`:
 
 | Location | Holds |
 |---|---|
@@ -300,6 +300,7 @@ the server reads it:
 | The psamvault backend | Encrypted vault entries and API key entries (encrypted blobs + IVs). The server decrypts them locally with the VEK; the plaintext never goes back to the backend. |
 | `~/.psamvault/policy.json` | CLI policy file. This server reads `entries.<name>.allow_hosts` for extra destinations and `mcp_use` / `entries.<name>.allow_tools` / `ask_each_time` for which tools may use a secret. It does not write the file. See [Destination allow list](#destination-allow-list) and [MCP use policy](#mcp-use-policy). |
 | `~/.psamvault/audit.jsonl` | One JSONL row per gated MCP use, allowed or denied, plus the CLI's own reveal and policy rows. Mode `0600`, rotated to `audit.jsonl.1` at 1,000,000 bytes. Never contains a secret. See [Audit trail](#audit-trail). |
+| `~/.psamvault/agents/` | One small JSON file per running server, written by this server and read by the psamvault dashboard to list connected agents: the name the agent gave itself, versions, process id, start and last check-in times, and whether the vault can be opened. Updated every 30 seconds, mode `0600`, deleted after 30 days. No secret and no entry name. The name is not proof of who the agent is, and no permission depends on it. |
 
 The VEK is the direct AES-256 key used to decrypt every vault entry. It is stored in the keychain
 after being decrypted locally at login time by the psamvault CLI.
@@ -392,8 +393,8 @@ The server and its usage skill are a **pinned pair**, and the pairing ships *ins
 | `notes` | A one-line summary of the release. |
 | `tools` | The release's tool **fingerprint** — the sorted list of tool names. |
 
-The newest entry in the contract is **0.8.0** (skill floor 1.9.1). The 14 tools are the
-same. It reads and writes the entries of accounts that psamvault 0.9 moved to its new encryption. The
+The newest entry in the contract is **0.9.0** (skill floor 1.9.1). The 14 tools are the
+same. Each running server records its agent in `~/.psamvault/agents` for the psamvault dashboard. The
 skill floor is still 1.9.1, because the private skill does not document the 0.5.6 tool yet; the public
 usage skill in this repository is 1.11.0. Older entries are kept, so an
 install can be told what it is missing without reaching the network. The contract's own schema, skill repo/path, and
