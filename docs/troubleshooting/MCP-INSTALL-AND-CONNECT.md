@@ -51,15 +51,8 @@ psamvault login
 # MCP server
 pipx install psamvault-mcp
 
-# Browser for browser_login. `playwright` is NOT on PATH after pipx install.
-# Ask pipx for the venv. Current defaults: Linux ~/.local/share/pipx,
-# macOS ~/Library/Application Support/pipx, Windows %LOCALAPPDATA%\pipx\pipx.
-# Legacy, only if that directory already exists: ~/.local/pipx or %USERPROFILE%\pipx.
-VENVS="$(pipx environment --value PIPX_LOCAL_VENVS)"
-"$VENVS/psamvault-mcp/bin/python" -m playwright install chromium   # Linux / macOS
-# Windows PowerShell:
-#   $venvs = (pipx environment --value PIPX_LOCAL_VENVS).Trim()
-#   & "$venvs\psamvault-mcp\Scripts\python.exe" -m playwright install chromium
+# Browser for browser_login. Chrome or Edge is enough; if neither is installed:
+psamvault-mcp doctor --install-browser
 ```
 
 **Upgrading an existing install (0.4.4 → 0.4.5+): never install the wheel with `--no-deps`.**
