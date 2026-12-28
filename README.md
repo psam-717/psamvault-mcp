@@ -1,6 +1,6 @@
 # psamvault-mcp
 
-**v0.9.1** — MCP server for [psamvault](https://pypi.org/project/psamvault/).
+**v0.9.2** — MCP server for [psamvault](https://pypi.org/project/psamvault/).
 
 Lets AI agents use your stored credentials without ever seeing their plaintext values. Also integrates with [pv-dotenv](https://pypi.org/project/pv-dotenv/) for runtime credential resolution in your `.env` files.
 
@@ -45,6 +45,9 @@ Tools are grouped into three categories. Always start in **Entry & Orientation**
 | **`export_key_to_env_file`** | Exports a vault API key into an agent's `.env` as an environment variable (default `HERMES_HOME/.env`) — updates in place, backs up, auto-verifies |
 | **`verify_api_key`** | Verifies a stored API key is valid against its provider's API — returns status, provider, and verification result |
 
+> **New in v0.9.2:** `browser_login` starts the Chrome or Edge you already have. Only a computer with neither needs
+> a download: `psamvault-mcp doctor --install-browser`.
+>
 > **New in v0.9.1:** `browser_login` works on many more sites, types a password only on the entry's own site or
 > the site of its saved login URL, and no longer reports a refused password as a login.
 >

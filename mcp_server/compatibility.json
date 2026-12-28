@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "skill": {
     "name": "psamvault-mcp",
     "repo": "psam-717/private-skills",
@@ -8,6 +8,30 @@
     "installed_path": "skills/psam-custom/psamvault-mcp/SKILL.md"
   },
   "releases": [
+    {
+      "mcp": "0.9.2",
+      "skill": "1.9.1",
+      "breaking": false,
+      "added": [],
+      "removed": [],
+      "notes": "browser_login starts Chrome, then Edge, then Playwright's Chromium, whichever starts first, so most desktops need no download. PSAMVAULT_BROWSER chooses one. doctor says which browser starts, and doctor --install-browser downloads Playwright's Chromium without removing other programs' browsers. compat --apply does the same after an upgrade when browser_login has been used before; --no-browser skips it. The 14 tools are unchanged.",
+      "tools": [
+        "browser_login",
+        "check_credential_exists",
+        "export_key_to_env_file",
+        "export_key_to_mcp_config",
+        "generate_and_store_password",
+        "get_username_for_site",
+        "get_version",
+        "list_api_keys",
+        "list_vault_sites",
+        "run_with_credential",
+        "scan_and_protect",
+        "search_vault_tools",
+        "use_credential",
+        "verify_api_key"
+      ]
+    },
     {
       "mcp": "0.9.1",
       "skill": "1.9.1",

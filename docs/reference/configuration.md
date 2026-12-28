@@ -394,8 +394,8 @@ The server and its usage skill are a **pinned pair**, and the pairing ships *ins
 | `notes` | A one-line summary of the release. |
 | `tools` | The release's tool **fingerprint** — the sorted list of tool names. |
 
-The newest entry in the contract is **0.9.1** (skill floor 1.9.1). The 14 tools are the
-same. `browser_login` works on more sites and types only on the entry's own site. The
+The newest entry in the contract is **0.9.2** (skill floor 1.9.1). The 14 tools are the
+same. `browser_login` starts Chrome or Edge when one is installed. The
 skill floor is still 1.9.1, because the private skill does not document the 0.5.6 tool yet; the public
 usage skill in this repository is 1.11.0. Older entries are kept, so an
 install can be told what it is missing without reaching the network. The contract's own schema, skill repo/path, and
