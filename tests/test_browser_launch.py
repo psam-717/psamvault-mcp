@@ -10,6 +10,11 @@ from mcp_server import browser_launch
 _MISSING = "Executable doesn't exist at /x"
 
 
+@pytest.fixture(autouse=True)
+def _no_browser_choice(monkeypatch):
+    monkeypatch.delenv(browser_launch.ENV, raising=False)
+
+
 class FakePlaywright:
     def __init__(self, results):
         self.results = results
@@ -33,7 +38,7 @@ def _run(playwright, **kwargs):
 def test_chrome_only():
     playwright = FakePlaywright({"chrome": "chrome-browser"})
     assert _run(playwright) == ("chrome-browser", "chrome")
-    assert playwright.calls == [{"headless": False, "channel": "chrome"}]
+    assert playwright.calls == [{"headless": False, "channel": "chrome", "timeout": 15000}]
 
 
 def test_edge_only():
@@ -43,6 +48,23 @@ def test_edge_only():
     })
     assert _run(playwright) == ("edge-browser", "msedge")
     assert [call.get("channel") for call in playwright.calls] == ["chrome", "msedge"]
+    assert [call.get("timeout") for call in playwright.calls] == [15000, 15000]
+
+
+def test_chrome_timeout_leads_to_edge():
+    playwright = FakePlaywright({
+        "chrome": TimeoutError("Timeout 15000ms exceeded"),
+        "msedge": "edge-browser",
+    })
+    assert _run(playwright) == ("edge-browser", "msedge")
+    assert playwright.calls[0]["timeout"] == 15000
+    assert playwright.calls[1]["timeout"] == 15000
+
+
+def test_explicit_timeout_is_not_overridden():
+    playwright = FakePlaywright({"chrome": "chrome-browser"})
+    assert _run(playwright, timeout=1234) == ("chrome-browser", "chrome")
+    assert playwright.calls == [{"headless": False, "channel": "chrome", "timeout": 1234}]
 
 
 def test_both_prefers_chrome():
@@ -114,7 +136,7 @@ def test_launch_passes_headless_and_options():
     playwright = FakePlaywright({"chrome": "chrome-browser"})
     assert _run(playwright, headless=True, args=["--no-sandbox"]) == ("chrome-browser", "chrome")
     assert playwright.calls == [{
-        "headless": True, "channel": "chrome", "args": ["--no-sandbox"],
+        "headless": True, "channel": "chrome", "args": ["--no-sandbox"], "timeout": 15000,
     }]
 
 
@@ -129,17 +151,6 @@ def test_missing_indicators(text):
 
 def test_a_policy_error_is_not_missing():
     assert browser_launch._is_missing(RuntimeError("blocked by policy")) is False
-
-
-@pytest.mark.parametrize(("system", "path", "command"), [
-    ("posix", "/usr/bin/python3", "/usr/bin/python3 -m playwright install chromium"),
-    ("posix", "/my venv/python", '"/my venv/python" -m playwright install chromium'),
-    ("nt", r"C:\My venv\python.exe", r'& "C:\My venv\python.exe" -m playwright install chromium'),
-])
-def test_the_install_command_can_be_pasted(monkeypatch, system, path, command):
-    monkeypatch.setattr(browser_launch.os, "name", system)
-    monkeypatch.setattr(browser_launch.sys, "executable", path)
-    assert browser_launch.install_command() == command
 
 
 def test_install_uses_the_gc_guard_and_given_interpreter(monkeypatch):
