@@ -147,7 +147,7 @@ Recommended sequence (from the shipped `how-to-login` prompt):
 | `url` / `title` | The page the flow ended on, without the part of the address after `?`. |
 | `error_text` | Text of a detected on-page error, or null. |
 | `hint` | A recovery suggestion to relay to the user. |
-| `install` | The command that installs a browser when `failed_at` is `browser_not_installed`; null otherwise. |
+| `install` | The command that installs a browser; only present when `failed_at` is `browser_not_installed`. |
 
 Read the key the tool actually returns — `url`. (Tool descriptions older than 0.5.4 called it
 `final_url`; the flow never did.)
