@@ -543,7 +543,8 @@ def test_apply_skips_download_when_a_browser_starts(monkeypatch, capsys):
     _ready_to_apply(monkeypatch, calls)
     monkeypatch.setattr(compat, "_browser_sessions_exist", lambda: True)
     checked = []
-    monkeypatch.setattr(compat, "_browser_can_start", lambda python: checked.append(python) or True)
+    monkeypatch.setattr(compat, "_browser_can_start",
+                        lambda python: checked.append(python) or ("ready", "chrome"))
     monkeypatch.setattr(compat, "_install_browser_for_upgrade", lambda python: pytest.fail("browser already starts"))
     assert compat.main(["--apply", "--installed-version", "0.5.0"]) == 0
     assert checked == [str(Path("/venv/python"))]
@@ -553,7 +554,7 @@ def test_apply_installs_chromium_when_none_starts(monkeypatch, capsys):
     calls = []
     _ready_to_apply(monkeypatch, calls)
     monkeypatch.setattr(compat, "_browser_sessions_exist", lambda: True)
-    monkeypatch.setattr(compat, "_browser_can_start", lambda python: False)
+    monkeypatch.setattr(compat, "_browser_can_start", lambda python: ("missing", "Chrome: not installed"))
     installed = []
     monkeypatch.setattr(compat, "_install_browser_for_upgrade",
                         lambda python: installed.append(python) or (0, ""))
@@ -567,12 +568,55 @@ def test_failed_browser_download_does_not_fail_the_apply(monkeypatch, capsys):
     calls = []
     _ready_to_apply(monkeypatch, calls)
     monkeypatch.setattr(compat, "_browser_sessions_exist", lambda: True)
-    monkeypatch.setattr(compat, "_browser_can_start", lambda python: False)
+    monkeypatch.setattr(compat, "_browser_can_start", lambda python: ("missing", "Chrome: not installed"))
     monkeypatch.setattr(compat, "_install_browser_for_upgrade", lambda python: (1, "network is down"))
     assert compat.main(["--apply", "--installed-version", "0.5.0"]) == 0
     out = capsys.readouterr()
     assert "psamvault-mcp doctor --install-browser" in out.err
     assert "network is down" in out.err
+
+
+@pytest.mark.parametrize("reason", [
+    "Edge: not installed",
+    "PSAMVAULT_BROWSER must be one of auto, chrome, msedge, chromium, not 'bogus'.",
+    "Playwright's Chromium: missing system libraries",
+    "Command 'python' timed out after 60 seconds",
+])
+def test_apply_does_not_download_when_chromium_cannot_help(monkeypatch, capsys, reason):
+    calls = []
+    _ready_to_apply(monkeypatch, calls)
+    monkeypatch.setattr(compat, "_browser_sessions_exist", lambda: True)
+    monkeypatch.setattr(compat, "_browser_can_start", lambda python: ("failed", reason))
+    monkeypatch.setattr(compat, "_install_browser_for_upgrade", lambda python: pytest.fail("must not download"))
+    assert compat.main(["--apply", "--installed-version", "0.5.0"]) == 0
+    out = capsys.readouterr()
+    assert reason in out.err
+    assert "Playwright's Chromium installed" not in out.out
+
+
+@pytest.mark.parametrize(("returncode", "stdout", "stderr", "expected"), [
+    (0, "chrome", "", ("ready", "chrome")),
+    (3, "", "Chrome: not installed", ("missing", "Chrome: not installed")),
+    (1, "", "Edge: not installed", ("failed", "Edge: not installed")),
+])
+def test_browser_can_start_classifies_the_probe_exit_code(
+    monkeypatch, returncode, stdout, stderr, expected
+):
+    monkeypatch.setattr(
+        compat.subprocess, "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, returncode, stdout, stderr),
+    )
+    assert compat._browser_can_start("/venv/python") == expected
+
+
+def test_browser_can_start_timeout_is_a_failure(monkeypatch):
+    def timeout(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, 60)
+
+    monkeypatch.setattr(compat.subprocess, "run", timeout)
+    status, detail = compat._browser_can_start("/venv/python")
+    assert status == "failed"
+    assert "timed out" in detail
 
 
 def test_install_browser_for_upgrade_uses_output_to_stderr(monkeypatch):
