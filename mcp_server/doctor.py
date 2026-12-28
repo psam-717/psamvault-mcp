@@ -20,6 +20,7 @@ Exit codes: 0 healthy, 1 findings, 2 a requested repair failed.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import datetime
 import importlib.metadata
 import json
@@ -153,6 +154,49 @@ def _pipx_venv_version() -> str | None:
     return _version_installed_in(python)
 
 
+_BROWSER_NAMES = {"chrome": "Chrome", "msedge": "Edge", "chromium": "Playwright's Chromium"}
+
+
+def _browser_status() -> dict:
+    """Start a browser headless to see which one browser_login would use."""
+    try:
+        from playwright.async_api import async_playwright
+        from mcp_server import browser_launch
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "name": None, "error": f"{type(exc).__name__}: {exc}", "tried": []}
+
+    async def probe():
+        async with async_playwright() as playwright:
+            return await browser_launch.launch(playwright, headless=True)
+
+    try:
+        _browser, name = asyncio.run(probe())
+        return {"ok": True, "name": name, "error": None, "tried": []}
+    except browser_launch.BrowserUnavailable as exc:
+        return {
+            "ok": False, "name": None, "error": str(exc),
+            "tried": [[name, reason] for name, reason in exc.tried],
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "name": None, "error": f"{type(exc).__name__}: {exc}", "tried": []}
+
+
+def _browser_sessions_exist() -> bool:
+    return (Path.home() / ".psamvault" / "browser_sessions").exists()
+
+
+def _install_browser() -> int:
+    """Download Playwright's Chromium; its output goes to stderr so MCP stdout stays clean."""
+    from mcp_server import browser_launch
+
+    code = browser_launch.install(output=sys.stderr)
+    if code == 0:
+        print("browser: Playwright's Chromium installed", file=sys.stderr)
+    else:
+        print("browser install FAILED", file=sys.stderr)
+    return code
+
+
 def _fresh_import() -> tuple[bool, str]:
     """Import the installed package in a fresh interpreter from a neutral cwd."""
     code = f"import importlib.metadata as m; print(m.version('{DIST}'))"
@@ -208,6 +252,8 @@ def diagnose(probe_index: bool = True) -> dict:
     pipx_reality = _pipx_venv_version()
     pipx_known = bool(pipx_records.get("ok"))
     imports_ok, imports_detail = _fresh_import()
+    browser = _browser_status()
+    browser_sessions = _browser_sessions_exist()
 
     skill: dict = {}
     try:
@@ -276,6 +322,8 @@ def diagnose(probe_index: bool = True) -> dict:
             f"{skill['published_newer']} is published and newer — run: "
             + (skill.get("apply_command") or "psamvault-mcp compat --apply --latest --allow-breaking")
         )
+    if not browser.get("ok") and browser_sessions:
+        findings.append("no browser starts for browser_login — run: psamvault-mcp doctor --install-browser")
 
     # What `--fix` can actually repair: entry points/records/import health. An available update or a
     # stale usage skill is reported with the command that fixes it, and `--fix` must not advertise
@@ -303,6 +351,7 @@ def diagnose(probe_index: bool = True) -> dict:
         "venv_probe_uncertain": probe_uncertain,
         "fresh_import_ok": imports_ok,
         "fresh_import_detail": imports_detail,
+        "browser": browser,
         "skill": skill,
         "findings": findings,
         "exit_code": 0 if not findings else 1,
@@ -384,6 +433,11 @@ def render(report: dict) -> str:
         f"  linked on PATH   : {', '.join(report['linked_apps']) or 'none'}",
         f"  venv             : {_venv_line(report)}",
         f"  fresh import     : {'ok' if report['fresh_import_ok'] else 'FAILED — ' + report['fresh_import_detail']}",
+        (
+            f"  browser          : {_BROWSER_NAMES.get(report['browser'].get('name'), report['browser'].get('name'))}"
+            if report.get("browser", {}).get("ok")
+            else "  browser          : not available (optional — run: psamvault-mcp doctor --install-browser)"
+        ),
     ]
     skill = report.get("skill") or {}
     if skill and not skill.get("error"):
@@ -590,9 +644,18 @@ def main(argv: list[str] | None = None) -> int:
         description="Diagnose (and optionally repair) psamvault-mcp installation drift.",
     )
     parser.add_argument("--fix", action="store_true", help="repair: relink entry points / refresh pipx records")
+    parser.add_argument(
+        "--install-browser", action="store_true",
+        help="download Playwright's Chromium (for browser_login when Chrome and Edge are unavailable)",
+    )
     parser.add_argument("--json", action="store_true", help="machine-readable report")
     parser.add_argument("--no-index", action="store_true", help="skip the PyPI probe")
     args = parser.parse_args(argv)
+
+    if args.install_browser:
+        code = _install_browser()
+        if code != 0:
+            return 2
 
     report = diagnose(probe_index=not args.no_index)
     print(json.dumps(report, indent=2) if args.json else render(report))
