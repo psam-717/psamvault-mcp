@@ -9,6 +9,27 @@ contract calls newest, so the two cannot silently drift apart.
 
 Releases up to and including 0.4.6 predate this file — see the [GitHub releases](https://github.com/psam-717/psamvault-mcp/releases).
 
+## 0.9.2 — 2026-12-28
+
+### Upgrade notes
+
+- **`browser_login` now opens Chrome or Edge when one is installed**, not Playwright's Chromium. It uses a temporary
+  profile, never your own. To keep Playwright's Chromium, set `PSAMVAULT_BROWSER=chromium` in the host's `env` map.
+
+### Added
+
+- feat(browser): `browser_login` uses Chrome, then Edge, then Playwright's Chromium: the first one that starts. `PSAMVAULT_BROWSER` chooses `auto`, `chrome`, `msedge` or `chromium`.
+- feat(doctor): `psamvault-mcp doctor` reports which browser starts, and `doctor --install-browser` downloads Playwright's Chromium without removing browsers that other programs use.
+- feat(compat): `compat --apply` checks for a working browser when `browser_login` has been used before, and downloads Playwright's Chromium if that solves it. `--no-browser` skips it.
+
+### Fixed
+
+- fix(browser): a browser that is installed but fails to start is reported with its own error, instead of as not installed.
+
+### Tests
+
+- test(browser): signs in to the test websites with Edge and with Chrome on Windows, in visible windows. CI compares the shared browser files with the CLI's copy.
+
 ## 0.9.1 — 2026-12-27
 
 ### Upgrade notes

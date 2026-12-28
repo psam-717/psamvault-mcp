@@ -70,9 +70,8 @@ your own notes:
 
 ```bash
 pipx install psamvault-mcp
-# `playwright` is not on PATH. Ask pipx where the venv is.
-VENVS="$(pipx environment --value PIPX_LOCAL_VENVS)"
-"$VENVS/psamvault-mcp/bin/python" -m playwright install chromium
+# Chrome or Edge is enough for browser_login. If neither is installed:
+psamvault-mcp doctor --install-browser
 ```
 
 The user must also have the psamvault CLI installed and logged in:

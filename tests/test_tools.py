@@ -300,11 +300,25 @@ class TestBrowserLogin:
     async def test_missing_browser_says_what_to_run(self, mock_tool_deps, monkeypatch):
         monkeypatch.setattr(tools, "is_logged_in", lambda: True)
         monkeypatch.setattr(tools, "_decrypt_site_credential", AsyncMock(return_value=dict(TEST_CREDS)))
-        monkeypatch.setattr(tools, "_get_browser", AsyncMock(side_effect=RuntimeError(
-            "BrowserType.launch: Executable doesn't exist at /x\nPlease run: playwright install")))
+        failure = tools.browser_launch.BrowserUnavailable(
+            [("chrome", "not installed"), ("msedge", "not installed"), ("chromium", "not installed")], True)
+        monkeypatch.setattr(tools, "_get_browser", AsyncMock(side_effect=failure))
         result = await tools.browser_login("github.com")
         assert result["failed_at"] == "browser_not_installed"
-        assert "-m playwright install chromium" in result["hint"]
+        assert result["install"] == "psamvault-mcp doctor --install-browser"
+        assert result["install"] in result["hint"]
+
+    @pytest.mark.asyncio
+    async def test_a_blocked_browser_is_reported_as_a_launch_failure(self, mock_tool_deps, monkeypatch):
+        monkeypatch.setattr(tools, "is_logged_in", lambda: True)
+        monkeypatch.setattr(tools, "_decrypt_site_credential", AsyncMock(return_value=dict(TEST_CREDS)))
+        failure = tools.browser_launch.BrowserUnavailable(
+            [("chrome", "Failed to launch: blocked by policy"),
+             ("msedge", "not installed"), ("chromium", "not installed")], True)
+        monkeypatch.setattr(tools, "_get_browser", AsyncMock(side_effect=failure))
+        result = await tools.browser_login("github.com")
+        assert result["failed_at"] == "browser_not_installed"
+        assert "blocked by policy" in result["hint"]
 
     @pytest.mark.asyncio
     async def test_a_closed_browser_is_replaced(self, monkeypatch):

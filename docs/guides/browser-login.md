@@ -31,7 +31,7 @@ From the tool description, verbatim:
 ```
 Agent: "Log me into kaggle.com"
          ↓
-psamvault opens Chromium → navigates to kaggle.com → finds the login page
+psamvault opens a browser → navigates to kaggle.com → finds the login page
          ↓
 psamvault decrypts credential locally
          ↓
@@ -77,9 +77,11 @@ Recommended sequence (from the shipped `how-to-login` prompt):
 
 ## The visible-browser model
 
-- **The browser is real and visible (headed).** It is Chromium driven by Playwright, launched
-  `headless=False`, so the user can watch the login and take over.
-- **Single process, in-process.** The MCP server manages one singleton Playwright Chromium instance
+- **The browser is real and visible (headed).** It is Chrome, Edge, or Playwright's Chromium —
+  whichever starts first — driven by Playwright and launched `headless=False`, so the user can
+  watch the login and take over. It starts with a temporary profile; it never uses the person's
+  own browser profile.
+- **Single process, in-process.** The MCP server manages one singleton browser instance
   in the same process as the server — no subprocess daemon and no internal HTTP proxy. That
   eliminates the fragile 3-process chain (MCP → CLI daemon → browser) that caused connection errors
   with certain MCP clients (e.g. Goose's `ECONNREFUSED` on internal proxy ports).
@@ -100,16 +102,16 @@ Recommended sequence (from the shipped `how-to-login` prompt):
   username/password). It is not a way to use an API key against a website; that is `use_credential`.
 - **The site must exist in the vault.** If it does not, the answer is to tell the user — never to
   substitute a different `site_name`.
-- **Playwright Chromium must be installed**, or the browser cannot launch. `pipx` does not put
-  `playwright` on PATH. Ask pipx for the venv and use its interpreter:
-
-  ```bash
-  VENVS="$(pipx environment --value PIPX_LOCAL_VENVS)"
-  "$VENVS/psamvault-mcp/bin/python" -m playwright install chromium
-  ```
-
-  On Windows PowerShell: `$venvs = (pipx environment --value PIPX_LOCAL_VENVS).Trim()` then
-  `& "$venvs\psamvault-mcp\Scripts\python.exe" -m playwright install chromium`.
+- **Chrome or Edge is enough.** `browser_login` tries Chrome, then Edge, then Playwright's
+  Chromium, and uses the first one that starts. It does not check that a file exists — a browser
+  blocked by policy fails to start and the next one is tried. If none starts,
+  `psamvault-mcp doctor --install-browser` downloads Playwright's Chromium (with Playwright's
+  browser cleanup disabled so other programs' browsers are not removed). `PSAMVAULT_BROWSER` in the
+  host's `env` map chooses `auto` (default), `chrome`, `msedge`, or `chromium`. A failed download
+  never fails an upgrade.
+- **`compat --apply` checks the browser** when `~/.psamvault/browser_sessions/` exists and no
+  browser starts, and installs Playwright's Chromium then. `--no-browser` skips that. A fresh
+  install is not an upgrade: run `psamvault-mcp doctor --install-browser` if needed.
 - **Never invent CSS selectors.** Pass `login_url` / `username_selector` / `password_selector` /
   `submit_selector` only if the user supplies them exactly; auto-detection is the default and guessed
   selectors are a documented "what not to do". Never modify a `login_url` you receive — pass it
@@ -145,6 +147,7 @@ Recommended sequence (from the shipped `how-to-login` prompt):
 | `url` / `title` | The page the flow ended on, without the part of the address after `?`. |
 | `error_text` | Text of a detected on-page error, or null. |
 | `hint` | A recovery suggestion to relay to the user. |
+| `install` | The command that installs a browser; only present when `failed_at` is `browser_not_installed`. |
 
 Read the key the tool actually returns — `url`. (Tool descriptions older than 0.5.4 called it
 `final_url`; the flow never did.)

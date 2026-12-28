@@ -60,19 +60,16 @@ def test_public_docs_do_not_hardcode_the_legacy_pipx_venv():
                 assert any(phrase in lowered for phrase in ("do not", "don't", "never ")), (rel, line)
 
 
-def test_install_pages_ask_pipx_and_use_the_venv_interpreter():
+def test_install_pages_offer_the_browser_helper():
     for rel in ("docs/installation.md", "docs/troubleshooting/MCP-INSTALL-AND-CONNECT.md", "README.md"):
         text = _text(rel)
-        assert "pipx environment --value PIPX_LOCAL_VENVS" in text, rel
-        assert "-m playwright install chromium" in text, rel
+        assert "psamvault-mcp doctor --install-browser" in text, rel
 
 
 def test_browser_pages_do_not_tell_the_user_to_run_a_bare_playwright():
     for rel in PLAYWRIGHT_PAGES:
         text = _text(rel)
-        # The bare command is what pipx does not provide. The venv form contains the same words
-        # after `python -m`, which is the command that works.
-        assert "python -m playwright install chromium" in text or "-m playwright install chromium" in text, rel
+        assert "psamvault-mcp doctor --install-browser" in text, rel
         bare = [
             line
             for line in text.splitlines()

@@ -210,9 +210,8 @@ The MCP server runs as a local process. Install:
 
 ```bash
 pipx install psamvault-mcp
-# `playwright` is not on PATH after pipx install. Use the venv interpreter.
-VENVS="$(pipx environment --value PIPX_LOCAL_VENVS)"
-"$VENVS/psamvault-mcp/bin/python" -m playwright install chromium
+# Chrome or Edge is enough for browser_login. If neither is installed:
+psamvault-mcp doctor --install-browser
 psamvault-mcp --version   # smoke test: prints and exits; does not need a keyring
 ```
 

@@ -50,7 +50,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from cryptography.exceptions import InvalidTag
 
-from mcp_server import api_client, command_line, config_targets, destinations, egress, entries, limits
+from mcp_server import api_client, browser_launch, command_line, config_targets, destinations, egress, entries, limits
 from mcp_server import policy as mcp_policy
 from mcp_server.redact import redact_obj, redact_text, redact_url
 from mcp_server import verify as verify_executor
@@ -311,7 +311,7 @@ def _read_command(command: str, inject_as: str, env_var_name: str | None,
     return command_line.parse(command, _known_variables(injected, extra_env), environment=os.environ)
 
 # ── Singleton Playwright browser manager ───────────────────────────────────────
-# We keep one Chromium instance alive for the lifetime of the MCP server.
+# We keep one browser instance alive for the lifetime of the MCP server.
 # If it crashes, the next call restarts it automatically.
 
 _BROWSER = None  # playwright.async_api.Browser
@@ -321,10 +321,10 @@ _FINISHING: set[asyncio.Task] = set()  # sign-ins that a person is finishing in 
 
 
 async def _get_browser():
-    """Return the singleton Playwright Chromium instance, starting one if needed.
-    
+    """Return the singleton browser, starting one if needed.
+
     Auto-recovers: if the browser was closed or crashed, this silently
-    launches a new one.
+    launches a new one. Chrome, then Edge, then Playwright's Chromium.
     """
     global _BROWSER, _PLAYWRIGHT
 
@@ -338,26 +338,31 @@ async def _get_browser():
             from playwright.async_api import async_playwright
             _PLAYWRIGHT = await async_playwright().start()
 
-        logger.info("launching Chromium browser")
-        _BROWSER = await _PLAYWRIGHT.chromium.launch(headless=False)
-        logger.info("Chromium browser started")
+        logger.info("launching browser")
+        _BROWSER, name = await browser_launch.launch(_PLAYWRIGHT, headless=False)
+        logger.info("%s browser started", name)
         return _BROWSER
 
 
 def _launch_failure(exc: Exception) -> dict:
-    """Playwright needs its own browser download, and again after an update of Playwright."""
+    """The browser did not start. ``missing`` tells whether installing Chromium helps."""
     text = str(exc)
-    if "Executable doesn't exist" not in text and "playwright install" not in text:
-        reason = next((line.strip() for line in text.splitlines() if line.strip()), type(exc).__name__)
-        return {"success": False, "failed_at": "browser_launch_failed", "error": f"The browser could not start: {reason}"}
-    python = sys.executable
-    if " " in python:
-        python = f'& "{python}"' if os.name == "nt" else f'"{python}"'
+    missing = bool(getattr(exc, "missing", False))
+    reason = text or type(exc).__name__
+    if not missing:
+        return {
+            "success": False,
+            "failed_at": "browser_launch_failed",
+            "error": f"The browser could not start: {reason}",
+            "hint": f"The browser could not start: {reason}",
+        }
+    command = "psamvault-mcp doctor --install-browser"
     return {
         "success": False,
         "failed_at": "browser_not_installed",
         "error": "The browser for browser_login is not installed yet.",
-        "hint": f"Ask the user to run this in a terminal, and then try again: {python} -m playwright install chromium",
+        "hint": f"Ask the user to run this in a terminal, and then try again: {command}\n{reason}",
+        "install": command,
     }
 
 

@@ -273,8 +273,9 @@ are optional.
 | `timeout_ms` | integer | no (default `8000`) | Per-step detection timeout in milliseconds. Default is 8000. Increase for slow or JS-heavy sites. |
 
 **Returns.** `success`, `message`, `captcha_detected`, `code_needed`, `captcha_screenshot`, `steps_count`,
-`failed_at`, `url`, `title`, `error_text`, `hint`, `login_page_screenshot`. When the browser is not installed,
-`failed_at` is `browser_not_installed` and `hint` has the command that installs it. The other values are in the
+`failed_at`, `url`, `title`, `error_text`, `hint`, `login_page_screenshot`. When no browser starts and
+Playwright's Chromium is missing, `failed_at` is `browser_not_installed`, `install` is
+`psamvault-mcp doctor --install-browser`, and `hint` has the same command. The other values are in the
 [Browser login guide](../guides/browser-login.md#what-it-returns).
 
 **When to use it.** **Always** for login/authenticate requests — logging in, signing in,

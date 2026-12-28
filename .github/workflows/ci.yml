@@ -42,6 +42,7 @@ jobs:
       PSAMVAULT_PEPPER: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       PSAMVAULT_API_URL: "https://test.example.com"
       PYTHON_KEYRING_BACKEND: "keyring.backends.null.Keyring"
+      PSAMVAULT_BROWSER: "chromium"
 
     steps:
       - name: Checkout code
@@ -109,11 +110,36 @@ jobs:
           python -u -m pytest tests/test_release_calls.py tests/test_run_without_shell_windows.py
           tests/test_command_line.py tests/test_main_cli.py -v -rs --timeout=300 --timeout-method=thread
 
-      - name: Sign in to the test websites, in visible browser windows
+      - name: Sign in to the test websites with Edge (visible window)
         timeout-minutes: 8
         env:
           PSAMVAULT_BROWSER_TESTS: "1"
           PSAMVAULT_TEST_VISIBLE: "1"
-        run: |
-          python -m playwright install chromium
-          python -m pytest tests/test_browser_login_flow.py -v --timeout=300 --timeout-method=thread
+          PSAMVAULT_BROWSER: "msedge"
+        run: python -m pytest tests/test_browser_login_flow.py -v --timeout=300 --timeout-method=thread
+
+      - name: Sign in to the test websites with Chrome (visible window)
+        timeout-minutes: 8
+        env:
+          PSAMVAULT_BROWSER_TESTS: "1"
+          PSAMVAULT_TEST_VISIBLE: "1"
+          PSAMVAULT_BROWSER: "chrome"
+        run: python -m pytest tests/test_browser_login_flow.py -v --timeout=300 --timeout-method=thread
+
+  cli-sync:
+    name: Shared browser files match the CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compare login_flow.py and browser_launch.py with the CLI copy
+        env:
+          CLI_COMMIT: "f5f04426c60ef293c9d4dcd046f69075ec7d3abb"
+        run: python scripts/check_cli_sync.py

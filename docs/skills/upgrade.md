@@ -53,6 +53,12 @@ Plain `compat --apply` targets only the newest release recorded in the contract 
 already have**, so an older install can never reach a newer release that way — add `--latest`, or install
 from the index directly.
 
+After a successful apply, if `~/.psamvault/browser_sessions/` exists, it checks that a browser starts
+and downloads Playwright's Chromium when none does (Chrome and Edge count when installed). Pass
+`--no-browser` to skip that check and download. A failed browser download never fails the upgrade; it
+prints `psamvault-mcp doctor --install-browser`. A fresh `pipx install` or a raw `pipx upgrade` does not
+run that step — use `psamvault-mcp doctor --install-browser` then.
+
 Direct index install, into the existing venv (no venv recreation, so nothing is locked out):
 
 ```powershell
@@ -195,8 +201,10 @@ it. Any skill at or above that floor is healthy — the skill may legitimately m
   newest published release. Exit `1` on any mismatch. Use it whenever a user asks "am I up to date?"
   and after any upgrade.
 - **`psamvault-mcp doctor`** — why an installation looks wrong: entry points the package declares but
-  pipx never linked on `PATH`, pipx records that disagree with the installed version, and processes
-  holding the venv. `--fix` has **two repair paths**: a stale pipx *record* — `pipx list` showing an
+  pipx never linked on `PATH`, pipx records that disagree with the installed version, processes
+  holding the venv, and which browser `browser_login` can start (it starts one headless to check).
+  `--install-browser` downloads Playwright's Chromium; `--fix` only repairs installation drift. `--fix`
+  has **two repair paths**: a stale pipx *record* — `pipx list` showing an
   older version than the code that runs — is corrected **in place**, so sessions and MCP servers can
   stay up (0.5.4 and later); relinking an entry point pipx never linked *is* a venv recreation, so that
   path still refuses while the venv is held, names every holder (pid + image) and says what to stop. On

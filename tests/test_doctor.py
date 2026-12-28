@@ -53,6 +53,10 @@ def fake_machine(monkeypatch):
             "latest_published": state["installed"], "published_newer": None,
         },
     )
+    state["browser"] = {"ok": True, "name": "chrome", "missing": False, "error": None, "tried": []}
+    state["browser_sessions"] = False
+    monkeypatch.setattr(doctor, "_browser_status", lambda: state["browser"])
+    monkeypatch.setattr(doctor, "_browser_sessions_exist", lambda: state["browser_sessions"])
     return state
 
 
@@ -290,6 +294,93 @@ class TestMain:
         payload = json.loads(capsys.readouterr().out)
         assert payload["exit_code"] == rc
         assert payload["missing_links"] == ["psamvault-compat"]
+
+    def test_install_browser_calls_the_installer(self, fake_machine, monkeypatch, capsys):
+        called = []
+        monkeypatch.setattr(doctor, "_install_browser", lambda: called.append(True) or 0)
+        doctor.main(["--install-browser", "--no-index"])
+        assert called == [True]
+
+    def test_install_browser_failure_returns_2(self, fake_machine, monkeypatch, capsys):
+        monkeypatch.setattr(doctor, "_install_browser", lambda: 1)
+        assert doctor.main(["--install-browser", "--no-index"]) == 2
+
+
+class TestBrowserReport:
+    def test_render_names_the_browser_that_starts(self, fake_machine):
+        text = doctor.render(doctor.diagnose(probe_index=False))
+        assert "browser          : Chrome" in text
+
+    def test_missing_browser_with_sessions_is_a_finding(self, fake_machine):
+        fake_machine["declared"] = ["psamvault-mcp"]
+        fake_machine["linked"] = ["psamvault", "psamvault-mcp"]
+        fake_machine["pipx_version"] = "0.5.2"
+        fake_machine["holders"] = []
+        fake_machine["browser"] = {"ok": False, "name": None, "missing": True, "error": "none", "tried": []}
+        fake_machine["browser_sessions"] = True
+        report = doctor.diagnose(probe_index=False)
+        assert report["exit_code"] == 1
+        assert any("doctor --install-browser" in f for f in report["findings"])
+
+    def test_missing_browser_without_sessions_is_optional(self, fake_machine):
+        fake_machine["declared"] = ["psamvault-mcp"]
+        fake_machine["linked"] = ["psamvault", "psamvault-mcp"]
+        fake_machine["pipx_version"] = "0.5.2"
+        fake_machine["holders"] = []
+        fake_machine["browser"] = {"ok": False, "name": None, "missing": True, "error": "none", "tried": []}
+        fake_machine["browser_sessions"] = False
+        report = doctor.diagnose(probe_index=False)
+        assert report["findings"] == []
+        assert "not available (optional — run: psamvault-mcp doctor --install-browser)" in doctor.render(report)
+
+    def test_unavailable_browser_that_is_not_missing_shows_error_without_install(self, fake_machine):
+        fake_machine["declared"] = ["psamvault-mcp"]
+        fake_machine["linked"] = ["psamvault", "psamvault-mcp"]
+        fake_machine["pipx_version"] = "0.5.2"
+        fake_machine["holders"] = []
+        reason = "PSAMVAULT_BROWSER must be one of auto, chrome, msedge, chromium, not 'bogus'."
+        fake_machine["browser"] = {"ok": False, "name": None, "missing": False, "error": reason, "tried": []}
+        fake_machine["browser_sessions"] = True
+        report = doctor.diagnose(probe_index=False)
+        assert any("cannot start a browser" in f and reason in f for f in report["findings"])
+        assert not any("--install-browser" in f for f in report["findings"])
+        text = doctor.render(report)
+        assert f"could not start — {reason}" in text
+        assert "--install-browser" not in text
+
+    @pytest.mark.parametrize("missing", [True, False])
+    def test_browser_status_reports_missing_flag(self, monkeypatch, missing):
+        from mcp_server import browser_launch
+
+        class FakePlaywright:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+        async def fail(*_args, **_kwargs):
+            raise browser_launch.BrowserUnavailable([("chrome", "not installed")], missing)
+
+        monkeypatch.setattr("playwright.async_api.async_playwright", lambda: FakePlaywright())
+        monkeypatch.setattr(browser_launch, "launch", fail)
+        result = doctor._browser_status()
+        assert result["ok"] is False
+        assert result["missing"] is missing
+
+    def test_install_browser_sends_installer_output_to_stderr(self, monkeypatch):
+        import sys
+        from mcp_server import browser_launch
+
+        seen = {}
+
+        def fake_install(*, python=None, output=None):
+            seen["output"] = output
+            return 0
+
+        monkeypatch.setattr(browser_launch, "install", fake_install)
+        assert doctor._install_browser() == 0
+        assert seen["output"] is sys.stderr
 
 
 class TestBusyPathAdviceMatchesTheRepairTarget:

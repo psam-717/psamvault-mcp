@@ -636,6 +636,86 @@ def _sync_skill(entry: dict, allow_downgrade: bool = False) -> dict:
     }
 
 
+def _browser_sessions_exist() -> bool:
+    return (Path.home() / ".psamvault" / "browser_sessions").exists()
+
+
+def _browser_can_start(python: str) -> tuple[str, str]:
+    """Start a browser headless in the upgraded install.
+
+    Returns ("ready", name), ("missing", reason) when installing Playwright's Chromium
+    can help, or ("failed", reason) for any other failure.
+    """
+    code = (
+        "import asyncio, sys\n"
+        "from playwright.async_api import async_playwright\n"
+        "from mcp_server import browser_launch\n"
+        "async def main():\n"
+        "    async with async_playwright() as p:\n"
+        "        try:\n"
+        "            _, name = await browser_launch.launch(p, headless=True)\n"
+        "        except browser_launch.BrowserUnavailable as exc:\n"
+        "            print(exc, file=sys.stderr)\n"
+        "            return 3 if exc.missing else 1\n"
+        "        except Exception as exc:\n"
+        "            print(exc, file=sys.stderr)\n"
+        "            return 1\n"
+        "        print(name)\n"
+        "        return 0\n"
+        "raise SystemExit(asyncio.run(main()))\n"
+    )
+    try:
+        proc = subprocess.run(
+            [python, "-c", code], capture_output=True, text=True, timeout=60,
+            cwd=str(Path.home()), env={**os.environ, "PYTHONPATH": ""},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return "failed", str(exc)
+    detail = (proc.stderr or proc.stdout or "").strip()
+    if proc.returncode == 0:
+        return "ready", (proc.stdout or "").strip() or "browser"
+    if proc.returncode == 3:
+        return "missing", detail
+    return "failed", detail
+
+
+def _install_browser_for_upgrade(python: str) -> tuple[int, str]:
+    """Download Playwright's Chromium with the new install. Never raises."""
+    code = (
+        "import sys; from mcp_server import browser_launch; "
+        "raise SystemExit(browser_launch.install(output=sys.stderr))"
+    )
+    try:
+        proc = subprocess.run(
+            [python, "-c", code], stdout=sys.stderr, stderr=sys.stderr, timeout=600,
+            cwd=str(Path.home()), env={**os.environ, "PYTHONPATH": ""},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 1, str(exc)
+    return proc.returncode, ""
+
+
+def _provision_browser(no_browser: bool = False) -> None:
+    """After an upgrade: make browser_login work, but never fail the upgrade."""
+    if no_browser or not _browser_sessions_exist():
+        return
+    python = str(pipx_python())
+    status, reason = _browser_can_start(python)
+    if status == "ready":
+        return
+    if status != "missing":
+        print(f"browser: could not start a browser: {reason or 'unknown error'}", file=sys.stderr)
+        return
+    print("browser: no browser starts; downloading Playwright's Chromium...")
+    code, detail = _install_browser_for_upgrade(python)
+    if code == 0:
+        print("browser: Playwright's Chromium installed")
+    else:
+        print("browser: not installed — run: psamvault-mcp doctor --install-browser", file=sys.stderr)
+        if detail:
+            print(detail[-2000:], file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="psamvault-mcp compat",
@@ -682,6 +762,11 @@ def main(argv: list[str] | None = None) -> int:
         "--assume-free",
         action="store_true",
         help="assume no MCP process holds the venv, so pipx may recreate it",
+    )
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="with --apply: do not check for or download a browser afterwards",
     )
     args = parser.parse_args(argv)
 
@@ -836,6 +921,7 @@ def main(argv: list[str] | None = None) -> int:
     entry = _installed_contract_entry(target)
     synced = _sync_skill(entry, allow_downgrade=args.allow_downgrade)
     print(f"skill -> {entry.get('skill')}: {'ok' if synced['ok'] else 'FAILED'} ({synced})")
+    _provision_browser(args.no_browser)
 
     after = check(
         installed_version=target,
