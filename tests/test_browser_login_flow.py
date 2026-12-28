@@ -12,6 +12,7 @@ import stat
 import pytest
 from login_sites import PASSWORD, SITES, USER, Sites
 
+from mcp_server import browser_launch
 from mcp_server import browser_login_flow as login_flow
 
 BROWSER = os.environ.get("PSAMVAULT_TEST_BROWSER")  # another Chromium than Playwright's own
@@ -26,8 +27,11 @@ async def _all_runs(sites) -> dict:
     done: dict = {}
     room = asyncio.Semaphore(AT_ONCE)
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(
-            headless=not VISIBLE, args=sites.browser_args, executable_path=BROWSER)
+        options = {"args": sites.browser_args}
+        if BROWSER:
+            options["executable_path"] = BROWSER
+        browser, _name = await browser_launch.launch(
+            playwright, headless=not VISIBLE, choice="chromium" if BROWSER else None, **options)
 
         async def run(key: str, site: str | None = None, saved_url=None, password=PASSWORD, by_hand=None, **options):
             credentials = {"username": USER, "password": password, "login_url": saved_url}
