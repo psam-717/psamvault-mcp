@@ -23,23 +23,16 @@ psamvault configure
 psamvault login
 ```
 
-- Playwright Chromium browser (needed only for `browser_login`)
+- Chrome or Edge for `browser_login` (already installed on most desktops). If neither is installed,
+  run `psamvault-mcp doctor --install-browser` to download Playwright's Chromium. `PSAMVAULT_BROWSER`
+  in the host's `env` map chooses `auto` (default), `chrome`, `msedge`, or `chromium`. A bare Linux
+  server may also need `playwright install-deps chromium` with sudo.
 
-`pipx` does not put `playwright` on PATH. Use the interpreter inside the pipx venv, and ask pipx
-where that venv is. Current pipx (1.7 and later) uses `~/.local/share/pipx` on Linux,
-`~/Library/Application Support/pipx` on macOS, and `%LOCALAPPDATA%\pipx\pipx` on Windows. An older
-install keeps `~/.local/pipx` (or `%USERPROFILE%\pipx` on Windows) when that directory already
-exists. Do not hardcode either path.
-
-```bash
-VENVS="$(pipx environment --value PIPX_LOCAL_VENVS)"
-"$VENVS/psamvault-mcp/bin/python" -m playwright install chromium          # Linux / macOS
-```
-
-```powershell
-$venvs = (pipx environment --value PIPX_LOCAL_VENVS).Trim()
-& "$venvs\psamvault-mcp\Scripts\python.exe" -m playwright install chromium   # Windows
-```
+Upgrading an existing install through `psamvault-mcp compat --apply` checks for a working browser
+after the upgrade when `~/.psamvault/browser_sessions/` exists, and downloads Playwright's Chromium
+if no browser starts (`--no-browser` skips it). A failed browser download never fails the upgrade.
+`pipx install` and `pipx upgrade` do not run package hooks, so a fresh install or a raw pipx upgrade
+still uses `psamvault-mcp doctor --install-browser` when no system browser is present.
 
 The server needs an active vault session. If the session is missing or expired, the fix is
 `psamvault login` run by the user in a terminal — an agent cannot supply the password.
