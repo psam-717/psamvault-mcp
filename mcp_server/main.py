@@ -366,16 +366,15 @@ TOOL_DEFINITIONS = [
         name="browser_login",
         description=(
             "[🔐 Site Authentication] Open a visible browser and securely log into a site using a stored psamvault credential. "
-            "Playwright navigates from the site homepage, finds the sign-in link, and handles the "
-            "full login flow — including multi-step flows (e.g., 'Continue with Email' → email → Next → password → submit). "
-            "Uses semantic locators (get_by_role, get_by_label) that work with Shadow DOM, React, and Vue apps. "
+            "Works on sites that need several steps, that open the form in place, in a new tab or in a frame, and on pages drawn by scripts. "
+            "It types only on the site of the entry, or of the login URL the user saved with it. "
             "Saves the browser session after a successful login so it can be reused on subsequent calls. "
             "The credential is NEVER returned to you — psamvault fills the fields directly inside its own browser. "
-            ""
-            "Returns a concise summary: success, message, captcha_detected, captcha_screenshot, url, steps_count, and failed_at. "
+            "Returns a concise summary: success, message, captcha_detected, code_needed, captcha_screenshot, url, steps_count, failed_at, hint and error_text. "
             "When success is true, the response includes a message field — always relay it to the user. "
-            "When captcha_detected is true, the tool pauses automation; inform the user and tell them to solve the CAPTCHA and click Sign in/Login manually in the browser. "
+            "When captcha_detected or code_needed is true, the tool stops there; tell the user to finish in the open browser window, and do not call the tool again meanwhile. "
             "When captcha_screenshot is not null, tell the user a screenshot of the CAPTCHA was saved to that path so they can inspect it. "
+            "Otherwise, when success is false, relay the hint. After failed_at login_rejected do not try again: the site refused the password, and repeated tries can lock the account. "
             "Only site_name is required. All other parameters are optional."
             + _GATED_POLICY
         ),

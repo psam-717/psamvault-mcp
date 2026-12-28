@@ -9,6 +9,30 @@
   },
   "releases": [
     {
+      "mcp": "0.9.1",
+      "skill": "1.9.1",
+      "breaking": false,
+      "added": [],
+      "removed": [],
+      "notes": "browser_login finds the sign-in form on many more sites, types only on the entry's own site or the site of its saved login URL, and tells a refused password and a requested code from a login. The result has a new code_needed field, and failed_at has new values. A browser the user closed is started again. The 14 tools are unchanged.",
+      "tools": [
+        "browser_login",
+        "check_credential_exists",
+        "export_key_to_env_file",
+        "export_key_to_mcp_config",
+        "generate_and_store_password",
+        "get_username_for_site",
+        "get_version",
+        "list_api_keys",
+        "list_vault_sites",
+        "run_with_credential",
+        "scan_and_protect",
+        "search_vault_tools",
+        "use_credential",
+        "verify_api_key"
+      ]
+    },
+    {
       "mcp": "0.9.0",
       "skill": "1.9.1",
       "breaking": false,

@@ -64,8 +64,14 @@ jobs:
         timeout-minutes: 2
         run: python -c "import mcp_server.main as m; print('import ok')"
 
+      - name: Install the browser for the sign-in tests
+        timeout-minutes: 5
+        run: python -m playwright install --with-deps --only-shell chromium
+
       - name: Run tests
         timeout-minutes: 15
+        env:
+          PSAMVAULT_BROWSER_TESTS: "1"
         run: |
           timeout 600 python -u -m pytest tests/ -q --no-header --timeout=120 --timeout-method=thread
           echo "pytest exit=$?"
@@ -102,3 +108,12 @@ jobs:
         run: >
           python -u -m pytest tests/test_release_calls.py tests/test_run_without_shell_windows.py
           tests/test_command_line.py tests/test_main_cli.py -v -rs --timeout=300 --timeout-method=thread
+
+      - name: Sign in to the test websites, in visible browser windows
+        timeout-minutes: 8
+        env:
+          PSAMVAULT_BROWSER_TESTS: "1"
+          PSAMVAULT_TEST_VISIBLE: "1"
+        run: |
+          python -m playwright install chromium
+          python -m pytest tests/test_browser_login_flow.py -v --timeout=300 --timeout-method=thread

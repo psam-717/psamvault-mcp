@@ -43,6 +43,7 @@ import json
 import os
 import re
 import socket
+import sys
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -316,6 +317,7 @@ def _read_command(command: str, inject_as: str, env_var_name: str | None,
 _BROWSER = None  # playwright.async_api.Browser
 _PLAYWRIGHT = None  # playwright.async_api.Playwright
 _BROWSER_LOCK = asyncio.Lock()
+_FINISHING: set[asyncio.Task] = set()  # sign-ins that a person is finishing in the window
 
 
 async def _get_browser():
@@ -327,14 +329,9 @@ async def _get_browser():
     global _BROWSER, _PLAYWRIGHT
 
     async with _BROWSER_LOCK:
-        try:
-            if _BROWSER is not None:
-                # Probe whether the browser is still alive
-                contexts = _BROWSER.contexts
-                if contexts is not None:  # if not crashed
-                    return _BROWSER
-        except Exception:
-            pass  # browser is dead — we'll restart below
+        # Closing the last window ends the browser, and the object that is left can only fail.
+        if _BROWSER is not None and _BROWSER.is_connected():
+            return _BROWSER
 
         # Launch fresh browser (and Playwright context if needed)
         if _PLAYWRIGHT is None:
@@ -345,6 +342,23 @@ async def _get_browser():
         _BROWSER = await _PLAYWRIGHT.chromium.launch(headless=False)
         logger.info("Chromium browser started")
         return _BROWSER
+
+
+def _launch_failure(exc: Exception) -> dict:
+    """Playwright needs its own browser download, and again after an update of Playwright."""
+    text = str(exc)
+    if "Executable doesn't exist" not in text and "playwright install" not in text:
+        reason = next((line.strip() for line in text.splitlines() if line.strip()), type(exc).__name__)
+        return {"success": False, "failed_at": "browser_launch_failed", "error": f"The browser could not start: {reason}"}
+    python = sys.executable
+    if " " in python:
+        python = f'& "{python}"' if os.name == "nt" else f'"{python}"'
+    return {
+        "success": False,
+        "failed_at": "browser_not_installed",
+        "error": "The browser for browser_login is not installed yet.",
+        "hint": f"Ask the user to run this in a terminal, and then try again: {python} -m playwright install chromium",
+    }
 
 
 async def _discard_browser():
@@ -592,13 +606,14 @@ async def browser_login(
         browser = await _get_browser()
     except Exception as e:
         logger.error("failed to launch browser: %s", e)
-        return {"success": False, "error": f"Failed to launch browser: {e}"}
+        return _launch_failure(e)
 
     # Run the login flow — import here so it's only loaded when browser_login is called
-    from mcp_server.browser_login_flow import run_login_flow
+    from mcp_server import browser_login_flow as flow
 
     try:
-        result = await run_login_flow(
+        before = set(browser.contexts)
+        result = await flow.run_login_flow(
             browser=browser,
             site_name=site_name,
             credentials=credentials,
@@ -608,14 +623,20 @@ async def browser_login(
             submit_selector=submit_selector,
             timeout_ms=timeout_ms,
         )
+        if result["captcha_detected"] or result["code_needed"]:
+            # The person finishes in the window. Keep the session when they do.
+            for context in set(browser.contexts) - before:
+                task = asyncio.create_task(flow.finish_by_hand(context, site_name, 600))
+                _FINISHING.add(task)
+                task.add_done_callback(_FINISHING.discard)
         return result
     except Exception as e:
-        logger.error("browser_login flow failed: %s", e)
+        logger.error("browser_login flow failed: %s", type(e).__name__)
         # If the browser crashed, discard so next call restarts fresh
         await _discard_browser()
         return {
             "success": False,
-            "error": f"Login flow failed: {e}",
+            "error": f"Login flow failed: {type(e).__name__}",  # its text could repeat what was typed
             "failed_at": "unexpected_error",
         }
 

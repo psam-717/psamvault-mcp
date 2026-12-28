@@ -62,17 +62,18 @@ You can also pass optional parameters:
 - **Relay the `message` field to the user verbatim.** It contains instructions.
 - Tell them the browser tab is open and they can take over from there.
 
-#### 🛡️ On CAPTCHA detected (captcha_detected: true)
-- Tell the user a CAPTCHA was detected.
+#### 🛡️ When the user has to finish (captcha_detected or code_needed: true)
+- Tell the user what the site asks for: a CAPTCHA, or a code.
 - If `captcha_screenshot` is not null, tell them a screenshot was saved to that
   path so they can inspect it.
-- Ask them to solve the CAPTCHA manually in the open browser window, then click
-  the Sign in / Login button themselves.
+- Ask them to finish in the open browser window. Do not call the tool again meanwhile.
 
 #### ❌ On failure (success: false)
-- Check `failed_at` to see which step failed (e.g. "login_url_discovery",
-  "form_fill", "submit").
-- Check `hint` for a recovery suggestion — relay it to the user.
+- Check `hint` and relay it to the user. `failed_at` names what stopped it.
+- After `login_rejected`, do not try again. The site refused the password, and
+  repeated tries can lock the account.
+- After `other_site`, nothing was typed. Only the user can decide that the other site is right, by
+  saving its address as the entry's login URL.
 - If it was a timeout, consider retrying with a higher `timeout_ms` value.
 - Do NOT try to work around the failure by using shell commands or reading files.
 
@@ -309,7 +310,7 @@ They need to run the command in a GUI environment.
 1. Inform the user a CAPTCHA was detected.
 2. If a `captcha_screenshot` path is provided, tell them to inspect it.
 3. Ask them to solve the CAPTCHA in the open browser window.
-4. Ask them to click the Sign in / Login button manually after solving it.
+4. Ask them to press the sign-in button themselves after solving it.
 
 ### Browser timeout
 If `browser_login` times out after 600 seconds, the browser may be stuck on
