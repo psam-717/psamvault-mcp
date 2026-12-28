@@ -22,7 +22,7 @@ HTTP status, an exit code) — and **no secret appears in your output, your file
 
 The server provides these flows:
 
-- **`browser_login`** — Opens a real Chromium browser, navigates to the site, fills credentials directly in the browser process. The agent only sees whether login succeeded.
+- **`browser_login`** — Opens a real browser (Chrome, Edge, or Playwright's Chromium — whichever starts first), navigates to the site, fills credentials directly in the browser process. The agent only sees whether login succeeded.
 - **`use_credential`** — Authenticated HTTP to that entry's own site or the API key's service (or a host a human allowed in `~/.psamvault/policy.json`). Any other host is refused, or adds a `warning` to the result when `mcp_use` is `audit`. The response is scrubbed of the secret; that scrub is defence in depth.
 - **`run_with_credential`** — A CLI that reads a token from the environment or stdin. `http(s)` URLs in the command follow the same host rule. Output is scrubbed of the secret and its common encodings, including reversed text. A command with no URL is not host-checked.
 - **`generate_and_store_password`** — Generates a password and stores it as a new vault site entry. The password is never returned. An existing site is refused; the human runs `psamvault update`.
@@ -339,7 +339,7 @@ Tell users they can say things like:
 ## Architecture notes
 <!-- section:usage/architecture -->
 
-- **Single-process Playwright**: The browser lives in-process with the MCP server. No subprocess daemon chain. If the browser crashes, the next call auto-restarts it.
+- **Single-process browser**: The browser (Chrome, Edge, or Playwright's Chromium, whichever starts first) lives in-process with the MCP server. No subprocess daemon chain. If the browser crashes, the next call auto-restarts it. `psamvault-mcp doctor --install-browser` downloads Playwright's Chromium when no system browser can start.
 - **Stdio transport (default)**: Hermes manages the process lifecycle. No manual server start needed.
 - **OS keychain auth**: The VEK (Vault Encryption Key) is stored in the OS keychain by the psamvault CLI at login time.
 - **MCP use, then host binding.** Tools that decrypt a secret check `mcp_use` in `~/.psamvault/policy.json` before decryption. With no mode set, only `use_credential`, `browser_login` and `verify_api_key` may use a secret without being listed. `audit` records the use and allows it, and does not ask. `enforce` refuses a tool that is not in `allow_tools`, and asks in chat only when `ask_each_time` is true; a missing answer refuses the use. `off` records the use and does not consult the list. A result that starts with `STOP` is final for that call: relay it, including `psamvault policy allow-tool <entry> <tool>` when the tool is not listed, and do not retry or edit `policy.json`. Discovery tools are not gated. `generate_and_store_password` is not gated and does write one audit row; the password is not on the row. There is no separate consent dialog on `audit` or `off`. The in-chat ask exists only for an allowed use under `enforce` when `ask_each_time` is true.
