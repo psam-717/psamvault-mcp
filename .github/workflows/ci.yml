@@ -141,5 +141,5 @@ jobs:
 
       - name: Compare login_flow.py and browser_launch.py with the CLI copy
         env:
-          CLI_COMMIT: "cb7eeae978d96b77323767195ff7cf0ea2a0c321"
+          CLI_COMMIT: "f5f04426c60ef293c9d4dcd046f69075ec7d3abb"
         run: python scripts/check_cli_sync.py
