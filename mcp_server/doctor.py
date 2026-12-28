@@ -163,7 +163,7 @@ def _browser_status() -> dict:
         from playwright.async_api import async_playwright
         from mcp_server import browser_launch
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "name": None, "error": f"{type(exc).__name__}: {exc}", "tried": []}
+        return {"ok": False, "name": None, "missing": False, "error": f"{type(exc).__name__}: {exc}", "tried": []}
 
     async def probe():
         async with async_playwright() as playwright:
@@ -171,14 +171,14 @@ def _browser_status() -> dict:
 
     try:
         _browser, name = asyncio.run(probe())
-        return {"ok": True, "name": name, "error": None, "tried": []}
+        return {"ok": True, "name": name, "missing": False, "error": None, "tried": []}
     except browser_launch.BrowserUnavailable as exc:
         return {
-            "ok": False, "name": None, "error": str(exc),
+            "ok": False, "name": None, "missing": bool(exc.missing), "error": str(exc),
             "tried": [[name, reason] for name, reason in exc.tried],
         }
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "name": None, "error": f"{type(exc).__name__}: {exc}", "tried": []}
+        return {"ok": False, "name": None, "missing": False, "error": f"{type(exc).__name__}: {exc}", "tried": []}
 
 
 def _browser_sessions_exist() -> bool:
@@ -323,7 +323,10 @@ def diagnose(probe_index: bool = True) -> dict:
             + (skill.get("apply_command") or "psamvault-mcp compat --apply --latest --allow-breaking")
         )
     if not browser.get("ok") and browser_sessions:
-        findings.append("no browser starts for browser_login — run: psamvault-mcp doctor --install-browser")
+        if browser.get("missing"):
+            findings.append("no browser starts for browser_login — run: psamvault-mcp doctor --install-browser")
+        else:
+            findings.append(f"browser_login cannot start a browser: {browser.get('error') or 'unknown error'}")
 
     # What `--fix` can actually repair: entry points/records/import health. An available update or a
     # stale usage skill is reported with the command that fixes it, and `--fix` must not advertise
@@ -405,6 +408,16 @@ def _holder_advice(holders: list) -> str:
     return "the process probe could not confirm the venv is idle — close Hermes sessions and gateways"
 
 
+def _browser_line(report: dict) -> str:
+    browser = report.get("browser") or {}
+    if browser.get("ok"):
+        name = _BROWSER_NAMES.get(browser.get("name"), browser.get("name"))
+        return f"  browser          : {name}"
+    if browser.get("missing"):
+        return "  browser          : not available (optional — run: psamvault-mcp doctor --install-browser)"
+    return f"  browser          : could not start — {browser.get('error') or 'unknown error'}"
+
+
 def render(report: dict) -> str:
     lines = [
         "psamvault-mcp doctor",
@@ -433,11 +446,7 @@ def render(report: dict) -> str:
         f"  linked on PATH   : {', '.join(report['linked_apps']) or 'none'}",
         f"  venv             : {_venv_line(report)}",
         f"  fresh import     : {'ok' if report['fresh_import_ok'] else 'FAILED — ' + report['fresh_import_detail']}",
-        (
-            f"  browser          : {_BROWSER_NAMES.get(report['browser'].get('name'), report['browser'].get('name'))}"
-            if report.get("browser", {}).get("ok")
-            else "  browser          : not available (optional — run: psamvault-mcp doctor --install-browser)"
-        ),
+        _browser_line(report),
     ]
     skill = report.get("skill") or {}
     if skill and not skill.get("error"):
