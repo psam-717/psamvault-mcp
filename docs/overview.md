@@ -56,8 +56,9 @@ The credential value is not a tool result. Concretely:
 ### The three flows
 
 Browser login (`browser_login`) — when an AI agent needs to log you into a website, psamvault opens
-a real Chromium browser, navigates to the site, and fills in the credentials directly inside that
-browser process. The agent never sees the credentials; it only sees whether the login succeeded.
+a real browser (Chrome, Edge, or Playwright's Chromium — whichever starts first), navigates to the
+site, and fills in the credentials directly inside that browser process. The agent never sees the
+credentials; it only sees whether the login succeeded.
 
 API credential flow (`use_credential`) — first `mcp_use` decides whether this tool may use the
 secret (`audit` records and allows, `enforce` requires `allow_tools` and may ask, `off` does not
@@ -122,11 +123,11 @@ The full rule set, including error handling, ships with the server in
 
 ## Architecture
 
-The MCP server manages a single Playwright Chromium instance in-process. No subprocess daemon is
-used — the browser lives in the same process as the MCP server. If the browser crashes, it is
-automatically restarted on the next `browser_login` call. This eliminates the fragile 3-process chain
-(MCP → CLI daemon → browser) that caused connection errors with certain MCP clients (e.g. Goose's
-`ECONNREFUSED` on internal proxy ports).
+The MCP server manages a single browser instance (Chrome, Edge, or Playwright's Chromium) in-process.
+No subprocess daemon is used — the browser lives in the same process as the MCP server. If the
+browser crashes, it is automatically restarted on the next `browser_login` call. This eliminates the
+fragile 3-process chain (MCP → CLI daemon → browser) that caused connection errors with certain MCP
+clients (e.g. Goose's `ECONNREFUSED` on internal proxy ports).
 
 ## Next steps
 
