@@ -30,7 +30,7 @@ Tools are grouped into three categories. Always start in **Entry & Orientation**
 | **`list_vault_sites`** | List all stored credential sites (names and username hints only) |
 | **`check_credential_exists`** | Check if a credential exists for a site |
 | **`get_username_for_site`** | Get stored username (never the password) |
-| **`browser_login`** | Opens Chromium, navigates to any site, fills credentials directly in the browser — agent never sees them |
+| **`browser_login`** | Opens Chrome, Edge, or Playwright's Chromium — the first one that starts — fills credentials directly in the browser, and the agent never sees them |
 
 ### 🔑  API Key Operations
 *All tools that deal with API keys — discover, use, inject, and protect.*
@@ -84,15 +84,16 @@ Tools are grouped into three categories. Always start in **Entry & Orientation**
 ### Browser login flow (`browser_login`)
 
 When an AI agent needs to log you into a website, psamvault opens a real
-Chromium browser, navigates to the site, and fills in the credentials directly
-inside that browser process.
+browser (Chrome, Edge, or Playwright's Chromium — whichever starts first),
+navigates to the site, and fills in the credentials directly inside that
+browser process.
 
 **The agent never sees the credentials.** It only sees whether the login succeeded.
 
 ```
 Agent: "Log me into kaggle.com"
          ↓
-psamvault opens Chromium → navigates to kaggle.com → finds the login page
+psamvault opens a browser → navigates to kaggle.com → finds the login page
          ↓
 psamvault decrypts credential locally
          ↓
@@ -210,23 +211,16 @@ psamvault configure
 psamvault login
 ```
 
-- Playwright Chromium browser (only for `browser_login`)
+- Chrome or Edge for `browser_login`, which are already installed on most desktops. If neither is
+  installed, or you prefer Playwright's Chromium, run `psamvault-mcp doctor --install-browser`.
+  `PSAMVAULT_BROWSER` (in the host's `env` map) or `browser_login`'s environment chooses `auto`
+  (default), `chrome`, `msedge`, or `chromium`. A bare Linux server may also need Playwright's system
+  libraries (`playwright install-deps chromium`) with sudo; see
+  [Browser login](docs/guides/browser-login.md#limits-and-caveats).
 
-`pipx` puts `psamvault-mcp` on PATH and does not put `playwright` there. Run the copy
-inside the pipx venv, and let pipx say where that venv is (current pipx uses
-`~/.local/share/pipx` on Linux, `~/Library/Application Support/pipx` on macOS, and
-`%LOCALAPPDATA%\pipx\pipx` on Windows; an older install keeps `~/.local/pipx` or
-`%USERPROFILE%\pipx` when that directory is already there):
-
-```bash
-VENVS="$(pipx environment --value PIPX_LOCAL_VENVS)"
-"$VENVS/psamvault-mcp/bin/python" -m playwright install chromium          # Linux / macOS
-```
-
-```powershell
-$venvs = (pipx environment --value PIPX_LOCAL_VENVS).Trim()
-& "$venvs\psamvault-mcp\Scripts\python.exe" -m playwright install chromium   # Windows
-```
+`psamvault-mcp compat --apply` checks for a working browser after an upgrade when
+`~/.psamvault/browser_sessions/` exists and downloads Playwright's Chromium if none starts; pass
+`--no-browser` to skip it. A failed browser download never fails the upgrade.
 
 ## Installation
 
@@ -542,6 +536,7 @@ the expected tool fingerprint). The skill is the optional Hermes copy at
 psamvault-mcp compat --check                     # exit 0 in sync, 1 drift (advisory: a newer published release never changes this)
 psamvault-mcp compat --check --json              # machine-readable
 psamvault-mcp compat --apply                     # install the target release and bring the skill up to date
+psamvault-mcp compat --apply --no-browser        # ...and skip the browser check/download after it
 psamvault-mcp compat --apply --latest            # ...or the newest release published on PyPI — the only way OUT of an install that is already behind
 psamvault-mcp compat --apply --allow-breaking    # required when the target REMOVES a tool, or is newer than the installed contract
 psamvault-mcp compat --sync-skill                # skill-only update: install the clone's newest skill, MCP untouched
@@ -549,8 +544,9 @@ psamvault-mcp compat --apply --from-git          # install the local repo (merge
 psamvault-mcp compat --apply --from-git --pull   # ...after stashing local changes and pulling origin/main
 
 psamvault-mcp selfcheck                          # installed vs what a NEW session actually serves (exit 1 on mismatch)
-psamvault-mcp doctor                             # why an install looks broken: entry points, pipx records, processes holding the venv
-psamvault-mcp doctor --fix                       # ...and repair it: an in-place repair works with sessions up
+psamvault-mcp doctor                             # why an install looks broken: entry points, pipx records, processes holding the venv, and which browser starts
+psamvault-mcp doctor --install-browser           # download Playwright's Chromium when Chrome and Edge are unavailable
+psamvault-mcp doctor --fix                       # ...and repair the install: an in-place repair works with sessions up
 ```
 
 `doctor --fix` has **two repair paths**, and only one of them needs a quiet machine. A stale pipx
@@ -633,7 +629,7 @@ never left installed.**
 
 ## Architecture
 
-The MCP server manages a single Playwright Chromium instance in-process.
+The MCP server manages a single browser instance (Chrome, Edge, or Playwright's Chromium) in-process.
 No subprocess daemon is used — the browser lives in the same process as the
 MCP server. If the browser crashes, it is automatically restarted on the
 next `browser_login` call.
