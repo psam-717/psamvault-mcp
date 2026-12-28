@@ -640,8 +640,12 @@ def _browser_sessions_exist() -> bool:
     return (Path.home() / ".psamvault" / "browser_sessions").exists()
 
 
-def _browser_can_start(python: str) -> bool:
-    """Start a browser headless in the upgraded install. True when one starts."""
+def _browser_can_start(python: str) -> tuple[str, str]:
+    """Start a browser headless in the upgraded install.
+
+    Returns ("ready", name), ("missing", reason) when installing Playwright's Chromium
+    can help, or ("failed", reason) for any other failure.
+    """
     code = (
         "import asyncio, sys\n"
         "from playwright.async_api import async_playwright\n"
@@ -649,10 +653,14 @@ def _browser_can_start(python: str) -> bool:
         "async def main():\n"
         "    async with async_playwright() as p:\n"
         "        try:\n"
-        "            await browser_launch.launch(p, headless=True)\n"
+        "            _, name = await browser_launch.launch(p, headless=True)\n"
+        "        except browser_launch.BrowserUnavailable as exc:\n"
+        "            print(exc, file=sys.stderr)\n"
+        "            return 3 if exc.missing else 1\n"
         "        except Exception as exc:\n"
         "            print(exc, file=sys.stderr)\n"
         "            return 1\n"
+        "        print(name)\n"
         "        return 0\n"
         "raise SystemExit(asyncio.run(main()))\n"
     )
@@ -661,9 +669,14 @@ def _browser_can_start(python: str) -> bool:
             [python, "-c", code], capture_output=True, text=True, timeout=60,
             cwd=str(Path.home()), env={**os.environ, "PYTHONPATH": ""},
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return proc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return "failed", str(exc)
+    detail = (proc.stderr or proc.stdout or "").strip()
+    if proc.returncode == 0:
+        return "ready", (proc.stdout or "").strip() or "browser"
+    if proc.returncode == 3:
+        return "missing", detail
+    return "failed", detail
 
 
 def _install_browser_for_upgrade(python: str) -> tuple[int, str]:
@@ -687,7 +700,11 @@ def _provision_browser(no_browser: bool = False) -> None:
     if no_browser or not _browser_sessions_exist():
         return
     python = str(pipx_python())
-    if _browser_can_start(python):
+    status, reason = _browser_can_start(python)
+    if status == "ready":
+        return
+    if status != "missing":
+        print(f"browser: could not start a browser: {reason or 'unknown error'}", file=sys.stderr)
         return
     print("browser: no browser starts; downloading Playwright's Chromium...")
     code, detail = _install_browser_for_upgrade(python)
