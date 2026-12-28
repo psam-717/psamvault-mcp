@@ -35,9 +35,12 @@ async def launch(playwright, *, headless: bool = False, choice: str | None = Non
     names = CHOICES[1:] if choice == "auto" else (choice,)
     tried, missing = [], False
     for name in names:
+        limit = {} if name == names[-1] else {"timeout": 15000}
         channel = {} if name == "chromium" else {"channel": name}
         try:
-            return await playwright.chromium.launch(headless=headless, **channel, **options), name
+            return await playwright.chromium.launch(
+                headless=headless, **channel, **{**limit, **options}
+            ), name
         except Exception as exc:
             missing = _is_missing(exc)
             tried.append((name, "not installed" if missing else (str(exc).splitlines() or [""])[0][:200]))
@@ -51,10 +54,3 @@ def install(*, python: str | None = None, output=None) -> int:
         [python or sys.executable, "-m", "playwright", "install", "chromium"],
         env=env, stdout=output,
     ).returncode
-
-
-def install_command() -> str:
-    python = sys.executable
-    if " " in python:
-        python = f'& "{python}"' if os.name == "nt" else f'"{python}"'
-    return f"{python} -m playwright install chromium"
