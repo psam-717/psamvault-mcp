@@ -535,8 +535,17 @@ def target_is_published(version: str, timeout: float = 20.0) -> bool | None:
 
 
 def clone_skill_path() -> Path:
-    """Where the skill lives inside the clone (the source `--sync-skill` reads)."""
-    return clone_path() / load_contract()["skill"]["path"]
+    """Where the skill lives inside the clone (the source `--sync-skill` reads).
+
+    The contract's path comes first. ``<clone>/<skill name>/SKILL.md`` is the fallback: it is the
+    layout from before the clone was reorganised, and also what ``PSAMVAULT_SKILL_CLONE`` finds when
+    it points at the ``skills/psamvault`` directory itself. When neither exists, the contract's path
+    is returned, so the error names the current location.
+    """
+    clone, skill = clone_path(), load_contract()["skill"]
+    current = clone / skill["path"]
+    fallback = clone / skill["name"] / "SKILL.md"
+    return fallback if fallback.is_file() and not current.is_file() else current
 
 
 # Public procedures. Not the private distribution mirror.

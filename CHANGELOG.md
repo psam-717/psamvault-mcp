@@ -9,6 +9,13 @@ contract calls newest, so the two cannot silently drift apart.
 
 Releases up to and including 0.4.6 predate this file — see the [GitHub releases](https://github.com/psam-717/psamvault-mcp/releases).
 
+## 0.9.3 — 2026-12-29
+
+### Fixed
+
+- fix(compat): `compat --sync-skill` finds the usage skill again in an up-to-date local skill checkout, where it moved to `skills/psamvault/psamvault-mcp/`. A checkout with the older layout still works, and so does a `PSAMVAULT_SKILL_CLONE` that points at `skills/psamvault` (#91).
+- fix(sync): `scripts/sync-skill-docs.py` finds the distribution copy in the same place, and follows a recorded old path to the new one instead of recreating the old folder.
+
 ## 0.9.2 — 2026-12-28
 
 ### Upgrade notes
