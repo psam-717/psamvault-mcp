@@ -175,7 +175,7 @@ tests. Vault tools cannot run there. This server does not read `PSAMVAULT_VEK` o
 | `PSAMVAULT_MCP_SKIP_UPDATE_CHECK` | unset | When set, the startup "update available" check is skipped and the PyPI index is not contacted. `psamvault-mcp selfcheck` sets this for the diagnostic child it spawns, so a check cannot consume the one-shot notice meant for the next real session. |
 | `PSAMVAULT_MCP_VENV` | - | Overrides the venv path used by the install/upgrade helper when it needs to act on a specific environment. |
 | `PSAMVAULT_BROWSER` | `auto` | Which browser `browser_login` starts: `auto` (Chrome, then Edge, then Playwright's Chromium), `chrome`, `msedge`, or `chromium`. Put it in the host's `env` map — an MCP host may not pass the variable on otherwise. |
-| `PSAMVAULT_SKILL_CLONE` | — | Optional. Where `--sync-skill` reads a local skill checkout you already have. Without it, compat looks for a `private-skills` directory beside the discovered psamvault-mcp checkout. That directory is a maintainer mirror, not a public install step. A missing skill is not drift; see below. |
+| `PSAMVAULT_SKILL_CLONE` | — | Optional. Where `--sync-skill` reads a local skill checkout you already have. Without it, compat looks for a `private-skills` directory beside the discovered psamvault-mcp checkout. Point it at the root of the checkout; the skill is read from `skills/psamvault/psamvault-mcp/SKILL.md` there, or from `psamvault-mcp/SKILL.md` (the older layout). That directory is a maintainer mirror, not a public install step. A missing skill is not drift; see below. |
 | `PSAMVAULT_MCP_REPO` | — | Overrides the checkout `compat --from-git` installs from and whose git state `--apply` reports. Without it the checkout is **discovered**: the one this process runs from, else the one the current directory is inside — so `--from-git` in the repo you are standing in works with no configuration. Nothing found raises, naming this variable. |
 | `HERMES_HOME` | `~/.hermes` | Base directory for the Hermes export targets: `config.yaml` (`export_key_to_mcp_config`) and `.env` (`export_key_to_env_file`), and the base for the installed skill path the compatibility check reads. On Windows the platform default is `%LOCALAPPDATA%\hermes`. |
 | `PSAMVAULT_AGENT` | `1` on every `run_with_credential` child | Not read by this server. Forced to `1` on that child after `extra_env` and after the credential is assigned, so neither can clear it. The psamvault CLI's reveal gate treats a truthy value as an agent. |
@@ -394,8 +394,8 @@ The server and its usage skill are a **pinned pair**, and the pairing ships *ins
 | `notes` | A one-line summary of the release. |
 | `tools` | The release's tool **fingerprint** — the sorted list of tool names. |
 
-The newest entry in the contract is **0.9.2** (skill floor 1.9.1). The 14 tools are the
-same. `browser_login` starts Chrome or Edge when one is installed. The
+The newest entry in the contract is **0.9.3** (skill floor 1.9.1). The 14 tools are the
+same. `compat --sync-skill` finds the skill in its new folder. The
 skill floor is still 1.9.1, because the private skill does not document the 0.5.6 tool yet; the public
 usage skill in this repository is 1.11.0. Older entries are kept, so an
 install can be told what it is missing without reaching the network. The contract's own schema, skill repo/path, and

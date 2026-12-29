@@ -1,13 +1,37 @@
 {
   "schema": 1,
-  "updated": "2026-12-28",
+  "updated": "2026-12-29",
   "skill": {
     "name": "psamvault-mcp",
     "repo": "psam-717/private-skills",
-    "path": "psamvault-mcp/SKILL.md",
+    "path": "skills/psamvault/psamvault-mcp/SKILL.md",
     "installed_path": "skills/psam-custom/psamvault-mcp/SKILL.md"
   },
   "releases": [
+    {
+      "mcp": "0.9.3",
+      "skill": "1.9.1",
+      "breaking": false,
+      "added": [],
+      "removed": [],
+      "notes": "compat --sync-skill reads the skill from skills/psamvault/psamvault-mcp in the local skill checkout, where it now lives. The older layout, and a PSAMVAULT_SKILL_CLONE that points at skills/psamvault, still work. The 14 tools are unchanged.",
+      "tools": [
+        "browser_login",
+        "check_credential_exists",
+        "export_key_to_env_file",
+        "export_key_to_mcp_config",
+        "generate_and_store_password",
+        "get_username_for_site",
+        "get_version",
+        "list_api_keys",
+        "list_vault_sites",
+        "run_with_credential",
+        "scan_and_protect",
+        "search_vault_tools",
+        "use_credential",
+        "verify_api_key"
+      ]
+    },
     {
       "mcp": "0.9.2",
       "skill": "1.9.1",

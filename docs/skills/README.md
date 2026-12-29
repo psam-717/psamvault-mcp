@@ -90,7 +90,7 @@ copy that gets distributed can no longer differ from the copy that runs while bo
 version.
 
 ```bash
-python scripts/sync-skill-docs.py --init --mirror <path-to>/private-skills/psamvault-mcp/SKILL.md
+python scripts/sync-skill-docs.py --init --mirror <path-to>/private-skills/skills/psamvault/psamvault-mcp/SKILL.md
 python scripts/sync-skill-docs.py --publish --commit --push    # regenerates it and opens a branch/PR
 ```
 

@@ -941,6 +941,42 @@ def test_repo_path_explains_itself_when_nothing_is_found(monkeypatch, tmp_path):
     assert "PSAMVAULT_MCP_REPO" in str(excinfo.value), "the error must name the way out"
 
 
+def _write_skill(path, version):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\nversion: {version}\n---\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("skill_dir, env_dir", [
+    ("skills/psamvault/psamvault-mcp", "."),                 # the current layout
+    ("psamvault-mcp", "."),                                  # a checkout from before the move
+    ("skills/psamvault/psamvault-mcp", "skills/psamvault"),  # the workaround from issue 91
+])
+def test_sync_skill_finds_the_skill_in_each_supported_layout(tmp_path, monkeypatch, skill_dir, env_dir):
+    clone = tmp_path / "private-skills"
+    _write_skill(clone / skill_dir / "SKILL.md", "1.13.0")
+    installed = tmp_path / "installed" / "SKILL.md"
+    monkeypatch.setenv("PSAMVAULT_SKILL_CLONE", str(clone / env_dir))
+    monkeypatch.setattr(compat, "installed_skill_path", lambda: installed)
+
+    out = compat._sync_skill(compat.latest_release())
+
+    assert out["ok"] and out["source_version"] == "1.13.0", out
+    assert installed.is_file()
+
+
+def test_the_current_layout_wins_over_an_old_leftover(tmp_path, monkeypatch):
+    _write_skill(tmp_path / "psamvault-mcp" / "SKILL.md", "1.10.0")
+    _write_skill(tmp_path / "skills" / "psamvault" / "psamvault-mcp" / "SKILL.md", "1.13.0")
+    monkeypatch.setenv("PSAMVAULT_SKILL_CLONE", str(tmp_path))
+    assert compat.read_clone_skill()[0] == "1.13.0"
+
+
+def test_a_missing_skill_is_reported_at_the_current_location(tmp_path, monkeypatch):
+    monkeypatch.setenv("PSAMVAULT_SKILL_CLONE", str(tmp_path))
+    expected = tmp_path / "skills" / "psamvault" / "psamvault-mcp" / "SKILL.md"
+    assert str(expected) in compat._sync_skill(compat.latest_release())["reason"]
+
+
 def test_clone_path_defaults_to_the_sibling_of_the_repo(monkeypatch):
     monkeypatch.delenv("PSAMVAULT_SKILL_CLONE", raising=False)
     assert compat.clone_path() == compat.repo_path().parent / "private-skills"

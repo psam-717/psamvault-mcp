@@ -435,12 +435,26 @@ def same_text(a: str, b: str) -> bool:
     return a.replace("\r\n", "\n") == b.replace("\r\n", "\n")
 
 
+# Where the skill sits inside the distribution clone: the current layout, then the one before it.
+MIRROR_PATH = Path("skills", "psamvault", "psamvault-mcp", "SKILL.md")
+OLD_MIRROR_PATH = Path("psamvault-mcp", "SKILL.md")
+
+
+def _moved_mirror(path: Path) -> Path:
+    """Follow a recorded old-layout mirror to its new place, so --publish never recreates the old folder."""
+    if not path.is_file() and path.parts[-2:] == OLD_MIRROR_PATH.parts:
+        moved = path.parent.parent / MIRROR_PATH
+        if moved.is_file():
+            return moved
+    return path
+
+
 def mirror_status(state: dict, installed: Path) -> tuple[Path | None, str]:
     """``(path, 'unset' | 'missing' | 'stale' | 'in step')`` for the distribution mirror."""
     raw = state.get("mirror")
     if not raw:
         return None, "unset"
-    path = Path(raw)
+    path = _moved_mirror(Path(raw))
     if not path.is_file():
         return path, "missing"
     if same_text(path.read_text(encoding="utf-8"), installed.read_text(encoding="utf-8")):
@@ -481,8 +495,11 @@ def _commit_mirror(path: Path, push: bool) -> None:
 
 def find_mirror(repo: Path) -> Path | None:
     """The distribution clone that ships the skill sits beside this checkout in the usual layout."""
-    candidate = repo.parent / "private-skills" / "psamvault-mcp" / "SKILL.md"
-    return candidate if candidate.is_file() else None
+    clone = repo.parent / "private-skills"
+    for relative in (MIRROR_PATH, OLD_MIRROR_PATH):
+        if (clone / relative).is_file():
+            return clone / relative
+    return None
 
 
 def _indent(text: str) -> str:

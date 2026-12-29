@@ -241,7 +241,7 @@ def test_init_refuses_when_the_docs_pages_are_uncommitted(tmp_path):
 
 def _mirror_case(tmp_path: Path) -> tuple[Path, Path, Path]:
     repo, installed = _make_case(tmp_path)
-    mirror = tmp_path / "private-skills" / "psamvault-mcp" / "SKILL.md"
+    mirror = tmp_path / "private-skills" / "skills" / "psamvault" / "psamvault-mcp" / "SKILL.md"
     mirror.parent.mkdir(parents=True)
     mirror.write_text("a stale distribution copy\n", encoding="utf-8")
     return repo, installed, mirror
@@ -270,6 +270,21 @@ def test_publish_is_a_no_op_when_docs_and_mirror_are_in_step(tmp_path):
     _run(repo, installed, "--publish")
     code, out = _run(repo, installed, "--publish")
     assert code == 0 and "already in step" in out
+
+
+def test_init_discovers_the_sibling_mirror(tmp_path):
+    repo, installed, mirror = _mirror_case(tmp_path)
+    _run(repo, installed, "--init")
+    assert str(mirror) in _run(repo, installed, "--check")[1]
+
+
+def test_a_mirror_recorded_at_the_old_path_is_followed_to_the_new_one(tmp_path):
+    repo, installed, mirror = _mirror_case(tmp_path)
+    old = tmp_path / "private-skills" / "psamvault-mcp" / "SKILL.md"
+    _run(repo, installed, "--init", "--mirror", str(old))
+    assert _run(repo, installed, "--publish")[0] == 0
+    assert mirror.read_text(encoding="utf-8") == installed.read_text(encoding="utf-8")
+    assert not old.parent.exists(), "the old folder was recreated"
 
 
 def test_no_mirror_configured_is_not_a_problem(tmp_path):
