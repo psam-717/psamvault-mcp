@@ -35,12 +35,29 @@ without the label is not ready, even if its checks are green.
 
 4. **Test the built wheel** in a new virtual environment. At least `psamvault-mcp --version` must print the
    new version.
-5. **Upload to TestPyPI**, install it from there and test again.
-6. **Upload the same files to PyPI.** Do not rebuild in between.
+5. **Upload to TestPyPI**, install it from there and test again, including the skill sync check below.
+   Go on to PyPI only if it passes.
+6. **Upload the same files to PyPI.** Do not rebuild in between. Install that version from PyPI and run
+   the skill sync check once more.
 7. **Comment on the pull request** with the version, the commit you built from, and what you tested.
    Do not merge or tag.
 8. **Claude** checks that the version is live on PyPI, merges with a merge commit (never squash or
    rebase, because the next release is built on those commits), and tags it `v<version>`.
+
+### The skill sync check
+
+Run it with the version you just installed, from inside a psamvault-mcp checkout that has an up-to-date
+`private-skills` checkout beside it. Leave `PSAMVAULT_SKILL_CLONE` unset, because setting it hides the
+problem this check is for (issue 91). Set `HERMES_HOME` to an empty temporary folder, so that your own
+installed skill is not touched.
+
+```bash
+psamvault-mcp --version              # the version you are testing
+psamvault-mcp compat --sync-skill
+```
+
+It passes when the output says `skill -> <version>: ok`, with the version in
+`private-skills/skills/psamvault/psamvault-mcp/SKILL.md`. Put that line in your comment on the pull request.
 
 ### If you find a problem
 
