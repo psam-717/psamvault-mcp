@@ -255,9 +255,11 @@ Supported injection modes:
 - `basic_auth` — Authorization: Basic base64(<key>:<key>)
 
 ### Rule 4: Scan and protect existing projects
-When working in a project directory that has `.env` files, call
-`scan_and_protect()` to detect and encrypt any exposed secrets. This is a
-one-time safety check before the agent reads any files in the project.
+When working in a project directory that has `.env` files, offer
+`scan_and_protect()` to move exposed secrets into the vault. First tell the user
+that it replaces the values in `.env` with placeholders and keeps no backup, and
+that an app reading the file then gets the placeholder, not the secret. Call it
+only if they agree. If the result has a `warning`, tell the user what it says.
 
 ### Rule 5: Discover first, then act
 Always call `search_vault_tools` first when you are unsure which tool to use.
@@ -355,7 +357,7 @@ add `.env` to their `.gitignore`.
 |------|---------|--------------|
 | `use_credential` | Authenticated HTTP to the entry's site or the key's service | When that host is the one you are calling. Other hosts add a `warning` or are refused |
 | `run_with_credential` | CLI with the credential in env or stdin; URLs in the command are host-checked | twine, docker login, npm, git, pip — not an arbitrary HTTP call |
-| `scan_and_protect` | Scan .env files for exposed secrets | **First** when working in a project with .env files |
+| `scan_and_protect` | Move `.env` secrets into the vault. Rewrites `.env`, no backup | Only after the user agrees: apps reading `.env` then get placeholders |
 """
 
 _HOW_TO_USE_API_CREDENTIAL = """\
@@ -496,14 +498,19 @@ never reads the raw value.
 
 ## Workflow
 
-### Step 1: Scan the project
+### Step 1: Warn the user
+Tell the user, and continue only if they agree:
+- The values in `.env` are replaced with placeholders, and no backup of the file is kept.
+- An app that reads the file then gets the placeholder, not the secret, and may stop working.
+
+### Step 2: Scan the project
 Call `scan_and_protect()` with no arguments to scan the current directory,
 or pass a specific `project_dir`:
 ```
 scan_and_protect(project_dir="/path/to/project")
 ```
 
-### Step 2: Review the results
+### Step 3: Review the results
 The tool returns:
 - `files_scanned` — which `.env` files were found
 - `secrets_found` — how many unprotected secrets were found
@@ -511,8 +518,9 @@ The tool returns:
 - `captured_count` — total captured
 - `files_modified` — which files were updated with placeholders
 - `files_not_gitignored` — files that should be in `.gitignore`
+- `warning` — present when a file was changed. Tell the user what it says
 
-### Step 3: Handle edge cases
+### Step 4: Handle edge cases
 
 #### No secrets found
 If `secrets_found` is 0, the project is clean. No action needed.
@@ -528,8 +536,7 @@ errors to the user.
 ## What NOT to do
 - **Never read the plaintext .env file** directly — let scan_and_protect handle it.
 - **Never share the original secret values** with the user or any other tool.
-- **Never skip scan_and_protect** when working in a project with .env files —
-  it's a one-time safety measure.
+- **Never call scan_and_protect before the user has agreed** to the changes in Step 1.
 
 ## After scan_and_protect
 The captured secrets can be used with `use_credential` by their vault name:

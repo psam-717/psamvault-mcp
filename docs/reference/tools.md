@@ -583,8 +583,10 @@ site, its service hosts, or `allow_hosts` adds a `warning`, or is rejected under
 
 **Purpose**, verbatim: Scan a project directory for exposed secrets in .env files and protect them.
 Finds .env files, detects API keys and passwords using pattern matching, encrypts them into the
-psamvault vault, and replaces the plaintext values with 'psamvault:<KEY_NAME>' placeholders. The
-captured secrets can then be used with use_credential.
+psamvault vault, and replaces the plaintext values with 'psamvault:<KEY_NAME>' placeholders. WARNING:
+this replaces the values in .env and keeps no backup of the file. An app that reads the file then gets
+the placeholder, not the secret, and may stop working. Tell the user this first, and call the tool only
+if they agree. The captured secrets can then be used with use_credential.
 
 **Parameters.**
 
@@ -606,10 +608,11 @@ captured secrets can then be used with use_credential.
 **Returns.** A dict with `scanned_dir`, `files_scanned`, `secrets_found`, `captured`, `files_modified`,
 `errors` — or `{"error": ...}` when not logged in or the scan fails. When no secrets are found the
 project is clean and there is nothing to do; `files_not_gitignored` in the result means the user
-should add `.env` to their `.gitignore`.
+should add `.env` to their `.gitignore`. When a file was changed, `warning` says that its values are now
+placeholders, that no backup was kept, and how the user gets a value back.
 
-**When to use it.** As a one-time safety check when the agent starts working in a project directory
-that has `.env` files.
+**When to use it.** When the agent works in a project directory that has `.env` files, and the user has
+agreed to the change.
 
 The placeholders are not resolved for you: an app that reads the `.env` file gets
 `psamvault:KEY_NAME`, not the secret. The tool keeps no backup of the file, so run it only where that is

@@ -86,9 +86,11 @@ Supported injection modes:
 - `basic_auth` — Authorization: Basic base64(<key>:<key>)
 
 ### Rule 4: Scan and protect existing projects
-When working in a project directory that has `.env` files, call
-`scan_and_protect()` to detect and encrypt any exposed secrets. This is a
-one-time safety check before the agent reads any files in the project.
+When working in a project directory that has `.env` files, offer
+`scan_and_protect()` to move exposed secrets into the vault. First tell the user
+that it replaces the values in `.env` with placeholders and keeps no backup, and
+that an app reading the file then gets the placeholder, not the secret. Call it
+only if they agree. If the result has a `warning`, tell the user what it says.
 
 ### Rule 5: Discover first, then act
 Always call `search_vault_tools` first when you are unsure which tool to use.
@@ -209,7 +211,7 @@ add `.env` to their `.gitignore`.
 | `browser_login` | Full login via browser | **Always** for login/authenticate requests |
 | `generate_and_store_password` | Generate a password and store a new site entry | When the user wants a new site password. Never returns the value. Refuses an existing site |
 | `use_credential` | Authenticated HTTP to the entry's site or the key's service | When that host is the one you are calling. Other hosts add a `warning` or are refused |
-| `scan_and_protect` | Scan .env files for exposed secrets | **First** when working in a project with .env files |
+| `scan_and_protect` | Move `.env` secrets into the vault. Rewrites `.env`, no backup | Only after the user agrees: apps reading `.env` then get placeholders |
 | `run_with_credential` | CLI with the credential in env or stdin; URLs in the command are host-checked; output scrubbed | twine, docker login, npm, git, pip — not an arbitrary HTTP call |
 | `export_key_to_mcp_config` | Write a vault key into an agent MCP config (auto-verifies) | When an agent host needs an MCP server authenticated by a vault key |
 | `export_key_to_env_file` | Write a vault key into an agent `.env` as an env var (in place, backed up) | When an agent **tool** reads its credential from a dotenv file |

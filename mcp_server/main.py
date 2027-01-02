@@ -121,7 +121,7 @@ _SERVER_INSTRUCTIONS = (
         "- list_api_keys            → list stored API keys (no key values)\n"
         "- use_credential           → authenticated HTTP, only to the entry's site or the key's service\n"
         "- run_with_credential      → CLI with the credential in env or stdin; URLs in the command are host-checked\n"
-        "- scan_and_protect         → scan project .env files for exposed secrets and protect them\n"
+        "- scan_and_protect         → move .env secrets into the vault; rewrites .env with no backup, so ask the user first\n"
         "- export_key_to_mcp_config → export a vault key into an agent MCP config (never returns the key)\n"
         "- export_key_to_env_file    → export a vault key into an agent .env as an env var (never returns the key)\n"
         "- verify_api_key           → prove a stored vault key is valid (pass/fail + status)\n"
@@ -138,6 +138,13 @@ try:
     _CONTRACT: dict | None = compat.load_contract()
 except Exception:  # get_version reports why; the server still starts
     _CONTRACT = None
+
+# The model reads this before it calls scan_and_protect. The same facts come back as the result's warning.
+_SCAN_REWRITES_ENV = (
+    "WARNING: this replaces the values in .env and keeps no backup of the file. "
+    "An app that reads the file then gets the placeholder, not the secret, and may stop working. "
+    "Tell the user this first, and call the tool only if they agree. "
+)
 
 # ── Tool registry used by search_vault_tools ──────────────────────────────────
 # Each entry is a one-line description string.
@@ -228,6 +235,7 @@ _TOOL_REGISTRY: dict[str, str] = {
         "Scan a project directory for exposed secrets in .env files and protect them. "
         "Encrypts secrets into the vault and replaces plaintext with "
         "'psamvault:KEY_NAME' placeholders. "
+        + _SCAN_REWRITES_ENV +
         "Params: project_dir (optional), patterns (optional), project_name (optional)."
     ),
     "export_key_to_mcp_config": (
@@ -719,6 +727,7 @@ TOOL_DEFINITIONS = [
             "Finds .env files, detects API keys and passwords using pattern matching, "
             "encrypts them into the psamvault vault, and replaces the plaintext values "
             "with 'psamvault:<KEY_NAME>' placeholders. "
+            + _SCAN_REWRITES_ENV +
             "The captured secrets can then be used with use_credential."
         ),
         input_schema={
