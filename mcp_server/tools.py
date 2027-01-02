@@ -917,6 +917,16 @@ async def use_credential(
 # ── scan_and_protect tool ──────────────────────────────────────────────────
 
 
+def _placeholder_warning(files: list[str]) -> str:
+    return (
+        f"The values in {', '.join(files)} were replaced with psamvault: placeholders, and no backup of the "
+        "file was kept. An app that reads the file now gets the placeholder, not the secret, and may stop "
+        "working. Tell the user this. The values are in the vault: to put one back, the user runs "
+        "`psamvault ak-get <stored_as>` in their own terminal and edits the file. To give one key to one "
+        "command, use run_with_credential."
+    )
+
+
 async def scan_and_protect(
     project_dir: str | None = None,
     patterns: list[str] | None = None,
@@ -942,7 +952,7 @@ async def scan_and_protect(
 
     Returns:
         A dict with: scanned_dir, files_scanned, secrets_found, captured,
-        files_modified, errors.
+        files_modified, errors, and a warning when a file was changed.
     """
     from mcp_server.env_scanner import scan_project
     from mcp_server import api_client as ac
@@ -1041,7 +1051,7 @@ async def scan_and_protect(
                 logger.error("Failed to capture %s: %s", candidate["key"], e)
                 errors.append({"key": candidate["key"], "file": candidate["file"], "error": str(e)})
 
-        return {
+        result = {
             "scanned_dir": scan_result["scanned_dir"],
             "files_scanned": scan_result["files_scanned"],
             "secrets_found": scan_result["secrets_found"],
@@ -1055,6 +1065,9 @@ async def scan_and_protect(
                        f"Plaintext values replaced with psamvault: placeholders."
                        + (f" {len(errors)} errors." if errors else ""),
         }
+        if files_modified:
+            result["warning"] = _placeholder_warning(sorted(files_modified))
+        return result
 
     except Exception as e:
         logger.error("scan_and_protect failed: %s", e)

@@ -136,8 +136,9 @@ values with `psamvault:<KEY_NAME>` placeholders. Passing `project_name` groups t
 `.env.<digits>`) are skipped so they are not stored as a second live key. `.env.local` and
 `.env.production` are still scanned. The captured secrets can then be used with `use_credential`.
 
-**When to reach for it.** As a one-time safety check when the agent starts working in a project
-directory that has `.env` files.
+**When to reach for it.** When the agent works in a project directory that has `.env` files, and the
+user has agreed to the change. The tool tells the agent to ask first, and its result has a `warning`
+when a file was changed.
 
 The placeholders are not resolved for you: an app that reads the `.env` file gets
 `psamvault:KEY_NAME`, not the secret. The tool keeps no backup of the file, so run it only where that is
