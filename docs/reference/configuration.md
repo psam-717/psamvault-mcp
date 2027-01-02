@@ -396,8 +396,9 @@ The server and its usage skill are a **pinned pair**, and the pairing ships *ins
 
 The newest entry in the contract is **0.9.3** (skill floor 1.9.1). The 14 tools are the
 same. `compat --sync-skill` finds the skill in its new folder. The
-skill floor is still 1.9.1, because the private skill does not document the 0.5.6 tool yet; the public
-usage skill in this repository is 1.11.0. Older entries are kept, so an
+skill floor stays 1.9.1 for these releases: it records the minimum, not the current skill. The private
+skill (1.13.0) and the public usage skill in this repository (1.11.0) both document
+`generate_and_store_password`. Older entries are kept, so an
 install can be told what it is missing without reaching the network. The contract's own schema, skill repo/path, and
 `installed_path` (`skills/psam-custom/psamvault-mcp/SKILL.md` under `HERMES_HOME`) head the file.
 
