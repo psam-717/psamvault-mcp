@@ -11,7 +11,7 @@ Codex, Cursor, Goose, or any agent that can read files and run shell commands �
 narrative documentation. Each one states when to load it, the steps to take, and how the agent knows it is
 done.
 
-**This folder is the single source for those procedures.** The repository-root [`SKILL.md`](../SKILL.md) is
+**This folder is the single source for those procedures.** The repository-root [`SKILL.md`](../../SKILL.md) is
 an index into it, and the documentation site renders these same files. A change to how something is done is
 made here — in one file — and nowhere else.
 
@@ -33,7 +33,7 @@ These are not skills — they are the surfaces the skills delegate depth to, eac
 | Credential injection | running a CLI command or HTTP request with a secret the agent never receives | [Credential injection](../guides/credential-injection.md) |
 | Browser login | the visible-browser model and its limits | [Browser login](../guides/browser-login.md) |
 | Repair playbook | PATH shadowing, corrupt installs, session reload | [MCP install & connect](../troubleshooting/MCP-INSTALL-AND-CONNECT.md) |
-| Host and agent rules | the security rules a host or agent must follow | [AGENTS.md](../AGENTS.md) |
+| Host and agent rules | the security rules a host or agent must follow | [AGENTS.md](../../AGENTS.md) |
 
 ## How an agent should use this folder
 
