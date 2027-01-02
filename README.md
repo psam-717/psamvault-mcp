@@ -2,7 +2,7 @@
 
 **v0.9.3** — MCP server for [psamvault](https://pypi.org/project/psamvault/).
 
-Lets AI agents use your stored credentials without ever seeing their plaintext values. Also integrates with [pv-dotenv](https://pypi.org/project/pv-dotenv/) for runtime credential resolution in your `.env` files.
+Lets AI agents use your stored credentials without ever seeing their plaintext values.
 
 > **Agents installing or repairing this MCP:** read
 > [docs/troubleshooting/MCP-INSTALL-AND-CONNECT.md](docs/troubleshooting/MCP-INSTALL-AND-CONNECT.md)
@@ -184,8 +184,6 @@ Detects API keys, passwords, tokens (pattern matching)
 Encrypts each secret into the psamvault vault
          ↓
 Replaces plaintext with "psamvault:KEY_NAME" placeholders
-         ↓
-Your app resolves them at runtime with pv-dotenv
 ```
 
 Secrets can be stored under a project namespace by passing `project_name`:
@@ -193,15 +191,9 @@ Secrets can be stored under a project namespace by passing `project_name`:
 - When omitted, keys are stored as `env/.env/KEY_NAME` (backwards-compatible)
 - Use `list_api_keys(project_name="myproject")` to view only that project's keys
 
-After protecting, pair with [pv-dotenv](https://pypi.org/project/pv-dotenv/) — a drop-in replacement for `python-dotenv` that resolves `psamvault:` placeholders at runtime. No code changes needed beyond the import:
-
-```python
-# Before:
-from dotenv import load_dotenv
-
-# After:
-from pv_dotenv import load_dotenv
-```
+The placeholders are not resolved for you: an app that reads the `.env` file gets
+`psamvault:KEY_NAME`, not the secret. The tool keeps no backup of the file, so run it only where that is
+acceptable. To give one stored key to one command, use `run_with_credential`.
 
 ## Prerequisites
 
@@ -659,7 +651,6 @@ Once connected, you can ask your agent things like:
 
 | Package | What It Does |
 |---------|-------------|
-| [`pv-dotenv`](https://pypi.org/project/pv-dotenv/) | Drop-in replacement for `python-dotenv` — resolves `psamvault:` placeholders at runtime |
 | [`psamvault-cli`](https://github.com/psam-717/psamvault-cli) | CLI + vault management — store, list, and manage credentials |
 
 ## Testing

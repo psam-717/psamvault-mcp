@@ -609,9 +609,11 @@ project is clean and there is nothing to do; `files_not_gitignored` in the resul
 should add `.env` to their `.gitignore`.
 
 **When to use it.** As a one-time safety check when the agent starts working in a project directory
-that has `.env` files. After protecting, pair with
-[pv-dotenv](https://pypi.org/project/pv-dotenv/) — a drop-in replacement for `python-dotenv` that
-resolves `psamvault:` placeholders at runtime.
+that has `.env` files.
+
+The placeholders are not resolved for you: an app that reads the `.env` file gets
+`psamvault:KEY_NAME`, not the secret. The tool keeps no backup of the file, so run it only where that is
+acceptable. To give one stored key to one command, use [`run_with_credential`](#run_with_credential).
 
 **Never returns the secret values** — the plaintext is replaced with `psamvault:<KEY_NAME>`
 placeholders.

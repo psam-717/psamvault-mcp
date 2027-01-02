@@ -109,7 +109,7 @@ hand-edit `compatibility.json` or the skill frontmatter to make a check pass. Th
 is a **floor**: a newer skill is fine, and a skill-only improvement ships with
 `psamvault-mcp compat --sync-skill` (no MCP release needed) when you already have a local skill checkout. A missing Hermes skill is not drift — `doctor` and `compat --check` exit 0 for that on an otherwise healthy install. Public procedures are in [docs/skills/](docs/skills/README.md). On Windows the shim is `psamvault-mcp.exe`.
 
-**Protect secrets:** `scan_and_protect(project_dir="/path")` → recommend `pip install pv-dotenv` for runtime resolution.
+**Protect secrets:** `scan_and_protect(project_dir="/path")`. Before you call it, tell the user that it replaces the values in `.env` with placeholders and keeps no backup, and that an app reading the file then gets the placeholder, not the secret. Call it only if they agree.
 
 ## Security Rules (MANDATORY)
 
@@ -155,8 +155,8 @@ run_with_credential(site_name="pypi", command="twine upload dist/*", inject_as="
 
 ### "Secure my project"
 ```
+# First tell the user: an app that reads .env will get placeholders, not the secrets
 scan_and_protect("/home/user/my-project")
-→ "Install pv-dotenv and your app resolves secrets at runtime"
 ```
 
 ### "Am I up to date, or is my install broken?"
