@@ -13,3 +13,7 @@
   Sections: Added / Changed / Fixed / Tests / Docs. One line per user-visible change:
   `type(scope): what changed and why it matters`.
 -->
+
+## Docs
+
+- docs(scan_and_protect): the docs no longer recommend pv-dotenv, because pv-dotenv 0.1.0 cannot open entries of accounts on encryption version 2. They now say that an app reading a protected `.env` gets the placeholder, and that no backup is kept.

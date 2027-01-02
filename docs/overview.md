@@ -9,8 +9,7 @@ order: 10
 [psamvault-mcp](https://pypi.org/project/psamvault-mcp/) is an MCP server for
 [psamvault](https://pypi.org/project/psamvault/) — a zero-knowledge password vault for AI agents.
 It lets agents use stored credentials (site passwords, API keys, tokens) without ever seeing their
-plaintext values. It also integrates with [pv-dotenv](https://pypi.org/project/pv-dotenv/) for
-runtime credential resolution in your `.env` files.
+plaintext values.
 
 ## The problem it solves
 

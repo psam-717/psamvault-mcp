@@ -137,9 +137,11 @@ values with `psamvault:<KEY_NAME>` placeholders. Passing `project_name` groups t
 `.env.production` are still scanned. The captured secrets can then be used with `use_credential`.
 
 **When to reach for it.** As a one-time safety check when the agent starts working in a project
-directory that has `.env` files. Pair the result with
-[pv-dotenv](https://pypi.org/project/pv-dotenv/) — a drop-in replacement for `python-dotenv` that
-resolves `psamvault:` placeholders at runtime.
+directory that has `.env` files.
+
+The placeholders are not resolved for you: an app that reads the `.env` file gets
+`psamvault:KEY_NAME`, not the secret. The tool keeps no backup of the file, so run it only where that is
+acceptable. To give one stored key to one command, use [`run_with_credential`](./reference/tools.md#run_with_credential).
 
 See [`scan_and_protect`](./reference/tools.md#scan_and_protect).
 

@@ -220,25 +220,22 @@ At least one character class must stay enabled. Symbols are only the safe set `!
 
 When the user wants to secure project secrets:
 
-1. **Call** scan_and_protect:
+1. **Warn** the user first, and continue only if they agree: the values in `.env` are replaced with
+   `psamvault:KEY` placeholders, no backup is kept, and an app that reads the file then gets the
+   placeholder, not the secret.
+2. **Call** scan_and_protect:
    ```
    scan_and_protect(project_dir="/path/to/project")
    ```
-2. **For cleaner per-project organisation**, pass a `project_name`:
+3. **For cleaner per-project organisation**, pass a `project_name`:
    ```
    scan_and_protect(project_dir="/path/to/project", project_name="myapp")
    ```
    Keys are stored as `myapp/.env/KEY_NAME` — filterable later with `list_api_keys(project_name="myapp")`.
    (**0.5.4 and later.** On 0.5.3 and earlier the server's router dropped `project_name`, so keys were
    stored under `env/` with or without the argument — upgrade before relying on the namespace.)
-3. **Inform** the user what was found and encrypted
-4. **Recommend** [pv-dotenv](https://pypi.org/project/pv-dotenv/) for runtime resolution:
-   ```
-   pip install pv-dotenv
-   # Then replace:
-   from dotenv import load_dotenv  # → from pv_dotenv import load_dotenv
-   ```
-5. **Nothing else needed** — the `.env` file now has `psamvault:KEY` placeholders and pv-dotenv resolves them at runtime
+4. **Inform** the user what was found and encrypted
+5. **To give one stored key to one command**, use `run_with_credential`
 
 ### 6. Vault Discovery
 
@@ -355,7 +352,6 @@ Tell users they can say things like:
 |---------|-------------|
 | [`psamvault`](https://pypi.org/project/psamvault/) | CLI — store, list, manage credentials |
 | [`psamvault-mcp`](https://pypi.org/project/psamvault-mcp/) | MCP server for AI agents |
-| [`pv-dotenv`](https://pypi.org/project/pv-dotenv/) | Drop-in python-dotenv replacement — resolves `psamvault:` placeholders |
 | [`psamvault-cli`](https://github.com/psam-717/psamvault-cli) | CLI + vault management |
 
 <!-- /section:usage/related -->

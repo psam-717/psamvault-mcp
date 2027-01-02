@@ -89,10 +89,10 @@ The credential value is not a result field. `target_url` must be an absolute htt
 ### 5. Protecting `.env` files
 
 When the user wants to secure their project's secrets:
-1. Call `scan_and_protect(project_dir="/path/to/project")`
-2. This encrypts all detected secrets into psamvault
-3. Replacements are `psamvault:KEY_NAME` placeholders in the `.env`
-4. The app resolves them at runtime using [pv-dotenv](https://pypi.org/project/pv-dotenv/)
+1. Tell them that it replaces the values in `.env` with `psamvault:KEY_NAME` placeholders and keeps no backup, and that an app reading the file then gets the placeholder, not the secret. Continue only if they agree
+2. Call `scan_and_protect(project_dir="/path/to/project")`
+3. This encrypts all detected secrets into psamvault
+4. To give one stored key to one command, use `run_with_credential`
 
 ### 7. CLI command with credential (run_with_credential)
 
@@ -200,8 +200,8 @@ run_with_credential(
 
 ### "Protect my project secrets"
 ```
+# First tell the user: an app that reads .env will get placeholders, not the secrets
 scan_and_protect(project_dir="/path/to/project")
-# Then recommend: "Install pv-dotenv to resolve these at runtime: pip install pv-dotenv"
 ```
 
 ## MCP Server Setup
